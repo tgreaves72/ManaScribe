@@ -55,6 +55,15 @@ function eligibleCommander(card) {
   return /can be your commander/i.test(card.oracle_text || "") || /\bLegendary\b/i.test(type)
     && (/\bCreature\b/i.test(type) || /\b(Vehicle|Spacecraft)\b/i.test(type) && card.power != null && card.toughness != null);
 }
+function selectionIssue(card, { format, commanderOnly = false }) {
+  const issue = mainDeckIssue(card);
+  if (issue) return `${card.name}: ${issue}`;
+  const label = format[0].toUpperCase() + format.slice(1);
+  if (card.legalities?.[format] !== "legal") return `${card.name} is not legal in ${label}. Choose a legal ${label} card.`;
+  if (card.games?.length && !card.games.includes("paper")) return `${card.name} is not available for tabletop play.`;
+  if (commanderOnly && !eligibleCommander(card)) return `${card.name} cannot be your Commander. Choose an eligible Commander instead.`;
+  return null;
+}
 function copyLimit(card, singleton = true) {
   if (isBasic(card) || /a deck can have any number of cards named/i.test(card.oracle_text || "")) return Infinity;
   const match = (card.oracle_text || "").match(/a deck can have up to (\w+) cards named/i);
@@ -96,4 +105,4 @@ function validateCommanderDeck(commanders, items) {
   }
   return { ok: errors.length === 0, errors: [...new Set(errors)], rulesVersion: "2026-09-25", scope: "Main-deck eligibility, commander eligibility/pairing, size, copies, color identity and basic land types; not a full card-text rules audit or bracket certification" };
 }
-module.exports = { frontType, isLand, isBasic, meldComponent, mainDeckIssue, commanderInclusionErrors, eligibleCommander, copyLimit, canPair, validateCommanderDeck };
+module.exports = { frontType, isLand, isBasic, meldComponent, mainDeckIssue, commanderInclusionErrors, eligibleCommander, selectionIssue, copyLimit, canPair, validateCommanderDeck };

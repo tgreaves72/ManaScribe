@@ -9,7 +9,7 @@ async function enrichCombos(dataDir = path.resolve(__dirname, "../data")) {
   const { pick } = await import("stream-json/filters/pick.js");
   const { streamArray } = await import("stream-json/streamers/stream-array.js");
   const { default: chain } = await import("stream-chain");
-  const response = await fetch("https://json.commanderspellbook.com/variants.json.gz", { headers: { "User-Agent": "JankBot/2.0 (owner-only combo snapshot)" }, signal: AbortSignal.timeout(600000), redirect: "error" });
+  const response = await fetch("https://json.commanderspellbook.com/variants.json.gz", { headers: { "User-Agent": "ManaScribe/2.0 (owner-only combo snapshot)" }, signal: AbortSignal.timeout(600000), redirect: "error" });
   if (!response.ok) throw new Error(`Spellbook export failed: ${response.status}`);
   const iterator = Readable.fromWeb(response.body)[Symbol.asyncIterator](), first = await iterator.next();
   if (first.done) throw new Error("Empty combo export.");

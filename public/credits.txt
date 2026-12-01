@@ -1,4 +1,4 @@
-Magic: The Gathering card names, images and artwork are copyright Wizards of the Coast and their respective artists. JankBot is an unofficial fan project, not affiliated with Wizards of the Coast. Card data and imagery provided by Scryfall.
+Magic The Gathering card names, images and artwork are copyright Wizards of the Coast and their respective artists. Mana Scribe is an unofficial fan project, not affiliated with Wizards of the Coast. Card data and imagery provided by Scryfall.
 
 Oracle text, card legality, printing prices, functional tags and official rulings: Scryfall bulk data, https://scryfall.com/docs/api/bulk-data
 Published combo records: Commander Spellbook, https://commanderspellbook.com/ and https://spacecowmedia.github.io/commander-spellbook-backend/api.html

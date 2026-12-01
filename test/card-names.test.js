@@ -44,6 +44,13 @@ test("face aliases resolve the complete card and art-series objects cannot shado
   assert.equal(index.resolve("Teysa Karlov").card.name, "Teysa Karlov");
 });
 
+test("a complete card name takes precedence over another card's face alias", () => {
+  const bolt = card("Lightning Bolt", { type_line: "Instant" });
+  const index = new CardNames([bolt, card("Emeritus of Conflict // Lightning Bolt", { card_faces: [{ name: "Emeritus of Conflict" }, { name: "Lightning Bolt" }] })]);
+  assert.equal(index.resolve("Lightning Bolt").card, bolt);
+  assert.equal(index.resolve("Emeritus of Conflict").card.name, "Emeritus of Conflict // Lightning Bolt");
+});
+
 test("name search cache remains bounded and only supplies catalog names", () => {
   const index = new CardNames(cards);
   for (let i = 0; i < 200; i++) index.matches(`unknown card ${i}`);

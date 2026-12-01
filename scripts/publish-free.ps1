@@ -1,4 +1,4 @@
-param([ValidateRange(1024,65535)][int]$Port = 3000)
+param([ValidateRange(1024,65535)][int]$Port = 3000, [string]$PrivateDir = "")
 $ErrorActionPreference = "Stop"
 $tailscaleCommand = Get-Command tailscale -ErrorAction SilentlyContinue
 $tailscaleExe = if ($tailscaleCommand) { $tailscaleCommand.Source } else { Join-Path $env:ProgramFiles "Tailscale/tailscale.exe" }
@@ -8,12 +8,13 @@ if (-not (Test-Path -LiteralPath $tailscaleExe)) {
 $tailnet = (& $tailscaleExe status --json | ConvertFrom-Json)
 if ($LASTEXITCODE -ne 0 -or $tailnet.BackendState -ne "Running") { throw "Sign into Tailscale and connect before publishing." }
 $project = Split-Path -Parent $PSScriptRoot
-$control = Get-Content -LiteralPath (Join-Path $project ".runtime/host-control.json") -Raw | ConvertFrom-Json
+$private = if ($PrivateDir) { [IO.Path]::GetFullPath($PrivateDir) } else { Join-Path $project ".runtime" }
+$control = Get-Content -LiteralPath (Join-Path $private "host-control.json") -Raw | ConvertFrom-Json
 $headers = @{Authorization="Bearer $($control.token)"}
 $health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -Headers $headers -TimeoutSec 10
-if ($health.capabilities.maintenance) { throw "Start JankBot with npm run start:public before exposing it to visitors." }
+if ($health.capabilities.maintenance) { throw "Start Mana Scribe with npm run start:public before exposing it to visitors." }
 if (-not $health.capabilities.employerDemo -or -not $health.deployment.accessRequired) { throw "Refusing to publish without employer access controls." }
-if (-not $health.capabilities.oneClickDemo) { throw "Restart the demo with a valid one-click invitation before publishing." }
+if (-not $health.capabilities.accountAccess) { throw "Restart with the account sign-in access controls before publishing." }
 $managed = Get-Content -LiteralPath (Join-Path $env:ProgramData "JankBotEmployerDemo/managed.json") -Raw | ConvertFrom-Json
 $listener = Get-NetTCPConnection -LocalPort $Port -State Listen
 if ($listener.LocalAddress -ne "127.0.0.1") { throw "The demo must bind only to loopback." }
@@ -28,5 +29,5 @@ if (-not $readiness.ready) { throw "Run npm run setup first. Card data and Ollam
 & $tailscaleExe funnel --bg "http://127.0.0.1:$Port"
 if ($LASTEXITCODE -ne 0) { throw "Funnel setup did not complete. Follow Tailscale's HTTPS/Funnel enablement instructions and rerun." }
 Write-Output "Live site: https://$dnsName/"
-Write-Output "Only JankBot's web port is published. Ollama remains private."
+Write-Output "Only Mana Scribe's web port is published. Ollama remains private."
 Write-Output "Stop public access with: tailscale funnel reset"

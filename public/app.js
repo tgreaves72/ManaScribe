@@ -4,6 +4,8 @@ const state = {
   selectedIndex: null,
   history: [],
   busy: false,
+  chosenName: null,
+  chosenExact: false,
   revision: 0,
   recent: [],
   constraints: { owned: {}, locked: [], excluded: [] },
@@ -29,41 +31,25 @@ async function apiFetch(url, options) {
   const response = await fetch(url, { ...options, signal: options?.signal || AbortSignal.timeout(15_000) });
   if (response.status === 401) {
     void JankBotAccess.lock();
-    throw new Error("Demo session expired. Reopen your JankBot invitation link to continue.");
+    throw new Error("Your session expired. Sign in to Mana Scribe to continue.");
   }
   return response;
 }
 
-function money(value) {
-  if (value == null) return "Unpriced";
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "n/a";
-  return `$${number.toFixed(2)}`;
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
+const { money, escapeHtml, cardImage } = JankBotConversation;
 
 function addMessage(role, html) {
   $("#opening").hidden = true;
   const article = document.createElement("article");
   article.className = `message ${role}`;
+  article.setAttribute("aria-label", role === "user" ? "You" : "Mana Scribe");
   article.innerHTML = `
-    <div class="avatar">${role === "user" ? "You" : "JB"}</div>
+    <div class="avatar">${role === "user" ? "You" : "MS"}</div>
     <div class="bubble">${html}</div>
   `;
   messages.append(article);
   messages.scrollTop = messages.scrollHeight;
   return article;
-}
-
-function cardImage(card) {
-  return card?.image_uris?.normal || card?.image_uris?.large || card?.card_faces?.[0]?.image_uris?.normal || "";
 }
 
 function allCardsFromResult(result) {
@@ -119,7 +105,7 @@ function renderHero(item, mode = "Anchor") {
     ${image && /^https:\/\/cards\.scryfall\.io\//.test(image) ? `<img class="card-art" src="${escapeHtml(image)}" alt="${escapeHtml(card.name)}" width="488" height="680" decoding="async">` : `<div class="card-art-placeholder">No card image</div>`}
     <div>
       <p class="eyebrow">${escapeHtml(mode)}</p>
-      <h2>${escapeHtml(card.name)}</h2>
+      <h2 tabindex="-1">${escapeHtml(card.name)}</h2>
       <p>${escapeHtml(card.type_line || "")}</p>
       <div class="hero-meta">
         <strong>${money(card.cheapest_usd)}</strong>
@@ -219,6 +205,14 @@ function renderHistory() {
     </button>
   `).join("") : '<p class="empty-history">No saved builds</p>';
 }
+function renderSearches() {
+  $("#searchHistory").innerHTML = JankBotStorage.searches().map((entry, index) => `<button class="history-item" type="button" data-search-index="${index}"><strong>${escapeHtml(entry.message)}</strong><span>${escapeHtml(entry.format)} · ${money(entry.maxPrice)} per card</span></button>`).join("") || '<p class="empty-history">No saved searches</p>';
+}
+async function persistHistory() {
+  $("#cloudStatus").textContent = "Saving to your account...";
+  try { await JankBotStorage.saveHistory(state.history); $("#cloudStatus").textContent = "Saved to your account"; }
+  catch (error) { $("#cloudStatus").textContent = `Not saved: ${error.message}`; throw error; }
+}
 
 function selectCard(index) {
   if (!state.activeCards[index]) return;
@@ -234,6 +228,19 @@ function setActivePayload(payload, { addToHistory = true, trackUndo = true } = {
   if (state.lastPayload && trackUndo) { state.undo.push(structuredClone(state.lastPayload)); state.undo = state.undo.slice(-20); state.redo = []; }
   state.revision++;
   state.lastPayload = payload;
+  $("#opening").hidden = true;
+  document.body.dataset.hasResult = "true";
+  document.body.dataset.resultKind = payload.result.kind;
+  state.chosenName = payload.anchor.name;
+  state.chosenExact = true;
+  $("#workshopTitle").textContent = payload.anchor.name;
+  $("#chosenAnchor").hidden = false;
+  document.querySelector(".chat-panel").classList.add("has-selection");
+  $("#deckConstraints").hidden = payload.result.kind !== "commander_deck";
+  $("#deckSectionTitle").textContent = payload.result.kind === "single_card" ? "Suggested cards" : "Decklist";
+  document.querySelector(".chart-section h2").textContent = payload.result.kind === "single_card" ? "Card tools" : "Mana curve";
+  $("#exportButton").setAttribute("aria-label", payload.result.kind === "single_card" ? "Export suggested cards" : "Export deck");
+  $("#exportButton").title = payload.result.kind === "single_card" ? "Export suggested cards" : "Export deck";
   $("#format").value = payload.format || "commander";
   const constraints = { ...(payload.constraints || payload.result.constraints || getConstraints()),
     partner: payload.result.kind === "commander_deck" ? payload.result.commanders?.[1]?.name || null : null };
@@ -251,13 +258,14 @@ function setActivePayload(payload, { addToHistory = true, trackUndo = true } = {
   if (addToHistory) {
     const title = summarizeResultTitle(payload);
     state.history.unshift({
+      id: crypto.randomUUID(),
       title,
       subtitle: `${payload.result.kind === "commander_deck" ? payload.result.cards.length : 1} cards`,
       payload: structuredClone(payload)
     });
     state.history = state.history.slice(0, 8);
     renderHistory();
-    void JankBotStorage.saveHistory(state.history).catch(error => addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`));
+    void persistHistory().catch(error => addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`));
   }
 }
 
@@ -277,18 +285,25 @@ function completeChat(pending, payload) {
     return;
   }
   pending.querySelector(".bubble").innerHTML = formatAssistant(payload);
+  if (pending.freshSelection && state.activeStep) { state.activeStep.dataset.complete = "true"; for (const button of state.activeStep.querySelectorAll("button")) button.disabled = true; }
   state.recent.push({ role: "assistant", content: payload.response.text.slice(0, 700) }); state.recent = state.recent.slice(-6);
   $("#requestStatus").textContent = "Assistant response ready.";
   if (payload.kind === "analysis") return;
   if (payload.kind === "proposal") { openProposal(payload); return; }
-  if (payload.result.kind === "single_card" && state.lastPayload?.result.kind === "commander_deck") {
+  if (payload.result.kind === "single_card" && state.lastPayload?.result.kind === "commander_deck" && !pending.freshSelection) {
     const choices = [payload.result.recommendation, ...payload.result.alternatives];
     const holder = document.createElement("div"); holder.className = "recommendation-choices";
     holder.innerHTML = choices.map(item => `<button type="button" data-inspect-name="${escapeHtml(item.card.name)}">${escapeHtml(item.card.name)} · ${money(item.card.cheapest_usd)}</button>`).join("");
-    pending.querySelector(".bubble").append(holder); return;
+    pending.querySelector(".bubble").append(holder); revealMessage(pending); return;
   }
   if (payload.baseRevision !== undefined && payload.baseRevision !== state.revision && payload.result.kind === "commander_deck") { payload.baseRevision = state.revision - 1; openProposal(payload); return; }
   setActivePayload(payload);
+  revealMessage(pending);
+}
+
+function revealMessage(article) {
+  if (!messages.getClientRects().length) return;
+  messages.scrollTop += article.getBoundingClientRect().top - messages.getBoundingClientRect().top - 12;
 }
 
 function formatAssistant(payload) {
@@ -300,13 +315,7 @@ function formatAssistant(payload) {
   const explanation = `<p>${escapeHtml(payload.response.text)}</p>${payload.response.synergySummary?.length ? `<ul>${payload.response.synergySummary.map(point => `<li>${escapeHtml(point)}</li>`).join("")}</ul>` : ""}${payload.response.budgetSummary ? `<p>${escapeHtml(payload.response.budgetSummary)}</p>` : ""}`;
   if (result.kind === "analysis") return `${explanation}<div class="analysis-cards">${result.cards.map(item => `<strong>${escapeHtml(item.card.name)} · ${money(item.card.cheapest_usd)}</strong><p class="oracle-text">${escapeHtml(item.card.oracle_text)}</p>`).join("")}</div>${modelLine}`;
   if (result.kind === "single_card") {
-    const rec = result.recommendation;
-    return `
-      ${correction}
-      ${explanation}
-      <p><strong>${escapeHtml(rec.card.name)}</strong> - ${money(rec.card.cheapest_usd)} - score ${rec.score.toFixed(2)}</p>
-      ${modelLine}
-    `;
+    return correction + JankBotConversation.recommendation(payload);
   }
   return `
     ${correction}
@@ -317,6 +326,12 @@ function formatAssistant(payload) {
 }
 
 const autocompleteRequests = new WeakMap();
+function cardSearchParameters(target) {
+  const format = $("#format").value;
+  const commanderOnly = format === "commander" && (target.id === "commanderSearch"
+    || target === input && /\bdeck\b/i.test(input.value));
+  return new URLSearchParams({ format, purpose: commanderOnly ? "commander" : "card" });
+}
 async function autocompleteInto(target, menu, fragment) {
   autocompleteRequests.get(menu)?.abort();
   const controller = new AbortController();
@@ -326,14 +341,17 @@ async function autocompleteInto(target, menu, fragment) {
     menu.style.display = "none";
     return;
   }
-  const response = await apiFetch(`/api/autocomplete?q=${encodeURIComponent(fragment.trim())}`, { signal: controller.signal });
+  const scope = cardSearchParameters(target).toString();
+  const response = await apiFetch(`/api/autocomplete?${scope}&q=${encodeURIComponent(fragment.trim())}`, { signal: controller.signal });
   if (!response.ok) throw new Error("Card suggestions are unavailable.");
   const data = await response.json();
-  if (controller.signal.aborted || target.value !== original) return;
+  if (controller.signal.aborted || target.value !== original || scope !== cardSearchParameters(target).toString()) return;
   if (!data.data?.length) {
     menu.style.display = "none";
+    if (target.id === "commanderSearch") $("#anchorError").textContent = $("#format").value === "commander" ? "No legal Commanders found." : "No legal cards found in this format.";
     return;
   }
+  if (target.id === "commanderSearch") $("#anchorError").textContent = "";
   menu.innerHTML = data.data.map((name, index) => `<button type="button" role="option" aria-selected="false" id="${menu.id}-${index}">${escapeHtml(name)}</button>`).join("");
   menu.setAttribute("role", "listbox");
   menu.style.display = "block";
@@ -396,7 +414,7 @@ async function validateEditor() {
 }
 
 async function addEditorCard(name) {
-  const response = await apiFetch(`/api/card?name=${encodeURIComponent(name)}`);
+  const response = await apiFetch(`/api/card?${cardSearchParameters(editorAddInput)}&name=${encodeURIComponent(name)}`);
   const card = await response.json();
   if (!response.ok) throw new Error(card.error || "Card not found");
   state.editor.cards.push({
@@ -457,6 +475,9 @@ function setChatBusy(busy) {
   $("#cancelRequest").hidden = !busy;
   $("#cancelRequest").disabled = !state.jobId;
   $("#importButton").disabled = busy;
+  $("#format").disabled = busy; $("#maxPrice").disabled = busy;
+  $("#commanderSearch").disabled = busy; $("#changeAnchor").disabled = busy;
+  for (const button of state.activeStep?.querySelectorAll("button") || []) button.disabled = busy || state.activeStep.dataset.complete === "true";
 }
 
 async function pollChatJob(jobId, pending) {
@@ -488,21 +509,24 @@ async function pollChatJob(jobId, pending) {
   } finally { await reader.cancel(); }
 }
 
-async function sendChat({ message = input.value.trim(), anchorName, intent, format = $("#format").value, maxPrice = Number($("#maxPrice").value) } = {}) {
+async function sendChat({ message = input.value.trim(), anchorName, intent, displayMessage = message, fresh = false, format = $("#format").value, maxPrice = Number($("#maxPrice").value) } = {}) {
   if (!message || state.busy) return;
   const budgetInput = $("#maxPrice");
   budgetInput.setCustomValidity(Number.isFinite(maxPrice) && maxPrice >= 0.25 && maxPrice <= 50
     ? "" : "Enter a card budget between $0.25 and $50.");
   if (!budgetInput.reportValidity()) return;
   if (!form.reportValidity()) return;
-  const constraints = getConstraints(), context = workspaceContext();
+  const constraints = getConstraints(), context = fresh ? undefined : workspaceContext();
+  if (fresh) { constraints.partner = null; constraints.locked = []; constraints.excluded = []; }
   state.recent.push({ role: "user", content: message.slice(0, 700) }); state.recent = state.recent.slice(-6);
   setChatBusy(true);
   input.value = "";
   suggestions.style.display = "none";
-  addMessage("user", `<p>${escapeHtml(message)}</p>`);
+  addMessage("user", `<p>${escapeHtml(displayMessage)}</p>`);
   const pending = addMessage("assistant", `<p class="loading">Checking the archive...</p>`);
+  pending.freshSelection = fresh;
   try {
+    await JankBotStorage.addSearch({ message, format, maxPrice }); renderSearches();
     const response = await apiFetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -533,13 +557,96 @@ messages.addEventListener("click", event => {
   const selected = request?.resolution.suggestions[Number(button.dataset.confirmIndex)];
   if (!selected) return;
   void sendChat({ message: request.message, anchorName: selected.name, intent: request.resolution.intent,
-    format: request.format, maxPrice: request.maxPrice });
+    format: request.format, maxPrice: request.maxPrice, fresh: button.closest(".message").freshSelection === true });
 });
 $("#opening").addEventListener("click", event => {
   const button = event.target.closest("[data-commander]");
   if (!button) return;
-  input.value = `Give me a deck based around ${button.dataset.commander}.`;
-  input.focus();
+  chooseAnchor(button.dataset.commander);
+});
+
+let anchorSelectionRequest;
+async function chooseAnchor(name) {
+  if (state.busy || !name.trim()) return;
+  clearTimeout(commanderTimer); autocompleteRequests.get($("#commanderSuggestions"))?.abort();
+  $("#commanderSuggestions").style.display = "none";
+  anchorSelectionRequest?.abort();
+  const controller = new AbortController(); anchorSelectionRequest = controller;
+  const scope = cardSearchParameters($("#commanderSearch")).toString();
+  $("#anchorError").textContent = "Checking card eligibility...";
+  try {
+    const response = await apiFetch(`/api/selection?${scope}&name=${encodeURIComponent(name.trim())}`, { signal: controller.signal });
+    const resolution = await response.json();
+    if (controller.signal.aborted || scope !== cardSearchParameters($("#commanderSearch")).toString()) return;
+    if (!response.ok) throw new Error(resolution.error || "Card eligibility could not be checked.");
+    if (!resolution.card) {
+      const menu = $("#commanderSuggestions");
+      menu.innerHTML = (resolution.suggestions || []).map((card, index) => `<button type="button" role="option" aria-selected="false" id="${menu.id}-${index}">${escapeHtml(card.name)}</button>`).join("");
+      menu.setAttribute("role", "listbox"); menu.style.display = resolution.suggestions?.length ? "block" : "none";
+      throw new Error(resolution.suggestions?.length ? "Choose an eligible card from the matching names." : $("#format").value === "commander" ? "No legal Commander matches that name." : "No legal card matches that name in this format.");
+    }
+    name = resolution.card.name;
+  } catch (error) {
+    if (error.name !== "AbortError") { $("#anchorError").textContent = error.message; $("#commanderSearch").setAttribute("aria-invalid", "true"); }
+    return;
+  }
+  $("#anchorError").textContent = ""; $("#commanderSearch").removeAttribute("aria-invalid");
+  state.chosenName = name; state.chosenExact = true;
+  for (const button of messages.querySelectorAll('[data-start-intent], [data-build-confirm]')) button.disabled = true;
+  $("#workshopTitle").textContent = state.chosenName;
+  $("#chosenAnchor").hidden = false;
+  document.querySelector(".chat-panel").classList.add("has-selection");
+  $("#deckConstraints").hidden = true;
+  addMessage("user", `<p>${escapeHtml(state.chosenName)}</p>`);
+  const step = addMessage("assistant", JankBotConversation.selection(state.chosenName, $("#format").value));
+  step.classList.add("selection-step"); step.choiceExact = true;
+  state.activeStep = step;
+  $("#commanderSuggestions").style.display = "none";
+  $("#commanderSearch").removeAttribute("aria-activedescendant");
+  step.querySelector("button")?.focus({ preventScroll: true });
+}
+function startChosenRequest(button, intent) {
+  const name = button.dataset.anchor, step = button.closest(".selection-step");
+  const request = JankBotConversation.request(name, intent, $("#format").value);
+  if (!step?.choiceExact) delete request.anchorName;
+  void sendChat({ ...request, fresh: true, displayMessage: intent === "recommend_card" ? `One card under ${money($("#maxPrice").value)}.` : `Build the deck${$("#totalBudget").value ? ` under ${money($("#totalBudget").value)}` : ""}.` });
+}
+messages.addEventListener("click", event => {
+  const confirm = event.target.closest("[data-build-confirm]");
+  if (confirm && !state.busy) { startChosenRequest(confirm, "build_deck"); return; }
+  const button = event.target.closest("[data-start-intent]");
+  if (!button || state.busy) return;
+  if (button.dataset.startIntent === "recommend_card") { startChosenRequest(button, "recommend_card"); return; }
+  if ($("#format").value !== "commander") return;
+  $("#deckConstraints").hidden = false; $("#deckConstraints").open = true;
+  const step = button.closest(".selection-step");
+  step.querySelector(".bubble").innerHTML = `<p class="selection-question">Any total purchase budget?</p><button type="button" class="build-confirm" data-build-confirm data-anchor="${escapeHtml(button.dataset.anchor)}"><span class="icon icon-layers" aria-hidden="true"></span>Build deck</button>`;
+  $("#totalBudget").focus();
+});
+function showCommanderPicker({ focus = true } = {}) {
+  if (state.busy) return;
+  anchorSelectionRequest?.abort();
+  const label = $("#format").value === "commander" ? "Search legal Commanders" : `Search legal ${$("#format").selectedOptions[0].textContent} cards`;
+  $("#commanderSearch").placeholder = label; $("#commanderSearchLabel").textContent = label;
+  $("#commanderExamples").hidden = $("#format").value !== "commander";
+  $("#opening").hidden = false;
+  $("#workshopTitle").textContent = $("#format").value === "commander" ? "Choose your Commander" : "Choose a card";
+  document.querySelector(".chat-panel").classList.remove("has-selection");
+  $("#chosenAnchor").hidden = true; $("#deckConstraints").hidden = true;
+  messages.scrollTop = 0;
+  if (focus) $("#commanderSearch").focus();
+}
+$("#changeAnchor").addEventListener("click", () => showCommanderPicker());
+$("#format").addEventListener("change", () => {
+  anchorSelectionRequest?.abort();
+  for (const menu of [suggestions, $("#commanderSuggestions"), editorSuggestions]) { autocompleteRequests.get(menu)?.abort(); menu.style.display = "none"; menu.innerHTML = ""; }
+  state.chosenName = null; state.chosenExact = false; state.activeStep = null;
+  $("#commanderSearch").value = ""; $("#commanderSearch").removeAttribute("aria-invalid"); $("#anchorError").textContent = "";
+  showCommanderPicker({ focus: false });
+  if ($("#format").value !== "commander") { $("#deckConstraints").hidden = true; $("#deckConstraints").open = false; }
+  for (const step of messages.querySelectorAll(".selection-step")) {
+    for (const button of step.querySelectorAll("[data-start-intent], [data-build-confirm]")) button.disabled = true;
+  }
 });
 
 let autocompleteTimer;
@@ -573,13 +680,31 @@ function suggestionKeyboard(target, menu) {
 }
 suggestionKeyboard(input, suggestions);
 suggestionKeyboard(editorAddInput, editorSuggestions);
+const commanderSearch = $("#commanderSearch"), commanderSuggestions = $("#commanderSuggestions");
+suggestionKeyboard(commanderSearch, commanderSuggestions);
+let commanderTimer;
+commanderSearch.addEventListener("input", () => {
+  anchorSelectionRequest?.abort(); $("#anchorError").textContent = ""; commanderSearch.removeAttribute("aria-invalid");
+  autocompleteRequests.get(commanderSuggestions)?.abort(); clearTimeout(commanderTimer);
+  commanderTimer = setTimeout(() => autocompleteInto(commanderSearch, commanderSuggestions, commanderSearch.value).catch(error => {
+    if (error.name !== "AbortError") $("#anchorError").textContent = error.message;
+  }), 220);
+});
+commanderSearch.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.defaultPrevented) { event.preventDefault(); commanderSuggestions.style.display = "none"; chooseAnchor(commanderSearch.value); }
+});
+commanderSuggestions.addEventListener("click", event => {
+  const button = event.target.closest("button"); if (!button) return;
+  commanderSearch.value = button.textContent; commanderSuggestions.style.display = "none";
+  chooseAnchor(button.textContent);
+});
 
 suggestions.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
   const name = button.textContent;
   input.value = input.value.replace(/(around|with|for)\s+([^?.!]*)$/i, `$1 ${name}`);
-  if (!/(around|with|for)\s+/i.test(input.value)) input.value = `Give me a deck based around ${name}.`;
+  if (!/(around|with|for)\s+/i.test(input.value)) input.value = `Give me a card that works well with ${name}.`;
   suggestions.style.display = "none";
   input.focus();
 });
@@ -595,8 +720,27 @@ $("#history").addEventListener("click", async event => {
   if (!button) return;
   const entry = state.history[Number(button.dataset.historyIndex)];
   if (!entry) return;
-  try { setActivePayload(await refreshSaved(entry.payload), { addToHistory: false }); }
+  try {
+    setActivePayload(await refreshSaved(entry.payload), { addToHistory: false });
+    if (!libraryViewport.matches) $("#libraryDrawer").open = false;
+    showView("deck");
+  }
   catch (error) { addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`); }
+});
+$("#searchHistory").addEventListener("click", event => {
+  const button = event.target.closest("[data-search-index]"); if (!button || state.busy) return;
+  const entry = JankBotStorage.searches()[Number(button.dataset.searchIndex)]; if (!entry) return;
+  input.value = entry.message; $("#format").value = entry.format; $("#maxPrice").value = entry.maxPrice;
+  showView("chat"); if (!libraryViewport.matches) $("#libraryDrawer").open = false; input.focus();
+});
+$("#refreshWorkspace").addEventListener("click", async () => {
+  if (state.busy) return;
+  try { state.history = await JankBotStorage.loadHistory(); renderHistory(); renderSearches(); $("#cloudStatus").textContent = "Account data refreshed"; }
+  catch (error) { $("#cloudStatus").textContent = error.message; }
+});
+$("#saveWorkspace").addEventListener("click", () => {
+  if (state.busy || !state.lastPayload) return;
+  setActivePayload(state.lastPayload, { trackUndo: false });
 });
 
 $("#syncButton").addEventListener("click", async () => {
@@ -719,9 +863,12 @@ async function initialize() {
   const health = loadHealth();
   try {
     state.history = await JankBotStorage.loadHistory();
-    renderHistory();
-    if (state.history.length) setActivePayload(await refreshSaved(state.history[0].payload), { addToHistory: false });
-  } catch (error) { addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`); }
+    renderHistory(); renderSearches(); $("#cloudStatus").textContent = "Account data loaded";
+    if (state.history.length) {
+      setActivePayload(await refreshSaved(state.history[0].payload), { addToHistory: false });
+      showCommanderPicker({ focus: false });
+    }
+  } catch (error) { $("#cloudStatus").textContent = error.message; addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`); }
   await health;
   const jobId = sessionStorage.getItem("jankbot_job");
   if (jobId) {
@@ -741,6 +888,10 @@ function commanderNames() {
   return state.lastPayload?.result.kind === "commander_deck" ? (state.lastPayload.result.commanders || [state.lastPayload.anchor]).map(card => card.name) : [];
 }
 async function refreshSaved(payload) {
+  if (payload.cloudId) {
+    const response = await apiFetch(`/api/workspace/build?id=${encodeURIComponent(payload.cloudId)}`);
+    const saved = await response.json(); if (!response.ok) throw new Error(saved.error || "Could not load your saved build."); return saved;
+  }
   const saved = structuredClone(payload);
   if (saved.result.kind === "single_card") return saved;
   $("#format").value = saved.format || "commander";
@@ -816,7 +967,7 @@ async function settingsChanged() {
     const title = summarizeResultTitle(state.lastPayload), currentNames = JSON.stringify(deckNames());
     const entry = state.history.find(entry => entry.title === title && JSON.stringify(allCardsFromResult(entry.payload.result).map(item => item.card.name)) === currentNames);
     if (entry) entry.payload = structuredClone(state.lastPayload);
-    await JankBotStorage.saveHistory(state.history);
+    await persistHistory();
   } catch (error) { if (revision === state.revision) $("#priceCoverage").textContent = error.message; }
 }
 for (const id of ["maxPrice", "totalBudget", "landCount", "partnerName"]) $("#" + id).addEventListener("change", () => { if (form.reportValidity()) void settingsChanged(); });
@@ -838,16 +989,28 @@ $("#ownedQuantity").addEventListener("change", event => {
 });
 messages.addEventListener("click", async event => {
   const button = event.target.closest("[data-inspect-name]"); if (!button) return;
-  try { const response = await apiFetch(`/api/card?name=${encodeURIComponent(button.dataset.inspectName)}`); const card = await response.json(); if (!response.ok) throw new Error(card.error); renderHero(card, "Recommendation"); showView("card"); }
+  try { const response = await apiFetch(`/api/card?format=${encodeURIComponent($("#format").value)}&name=${encodeURIComponent(button.dataset.inspectName)}`); const card = await response.json(); if (!response.ok) throw new Error(card.error); renderHero(card, "Recommendation"); showView("card"); $("#cardEvidence details").open = true; $("#heroCard h2").focus({ preventScroll: true }); }
   catch (error) { $("#requestStatus").textContent = error.message; }
 });
 function showView(view) {
   document.body.dataset.view = view;
-  for (const button of document.querySelectorAll("[data-view]")) button.setAttribute("aria-selected", String(button.dataset.view === view));
+  for (const button of document.querySelectorAll("[data-view]")) { button.setAttribute("aria-selected", String(button.dataset.view === view)); button.tabIndex = button.dataset.view === view ? 0 : -1; }
 }
 document.querySelector(".workspace-tabs").addEventListener("click", event => { const button = event.target.closest("[data-view]"); if (button) showView(button.dataset.view); });
+document.querySelector(".workspace-tabs").addEventListener("keydown", event => {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const buttons = [...document.querySelectorAll(".workspace-tabs button")], current = buttons.indexOf(event.target);
+  if (current < 0) return; event.preventDefault();
+  const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+  showView(buttons[index].dataset.view); buttons[index].focus();
+});
 $("#decklist").addEventListener("click", event => { if (event.target.closest("[data-index]")) showView("card"); });
 showView("chat");
+function fitViewport() {
+  if (window.visualViewport && window.visualViewport.scale === 1) document.documentElement.style.setProperty("--app-height", `${Math.round(window.visualViewport.height)}px`);
+}
+window.visualViewport?.addEventListener("resize", fitViewport);
+fitViewport();
 $("#importButton").addEventListener("click", () => { $("#importError").textContent = ""; $("#importCommander").value = commanderNames()[0] || ""; $("#importPartner").value = commanderNames()[1] || ""; $("#importDialog").showModal(); });
 $("#closeImport").addEventListener("click", () => $("#importDialog").close());
 $("#importFile").addEventListener("change", async event => {

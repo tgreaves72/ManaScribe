@@ -6,7 +6,7 @@ const { Readable } = require("node:stream");
 const { createGunzip } = require("node:zlib");
 const { createInterface } = require("node:readline");
 const { CardNames, normalizeName } = require("./card-names");
-const { mainDeckIssue, commanderInclusionErrors, meldComponent } = require("./deck-rules");
+const { mainDeckIssue, commanderInclusionErrors, meldComponent, selectionIssue } = require("./deck-rules");
 
 const SCRYFALL_ROOT = "https://api.scryfall.com";
 const MIN_INTERVAL_MS = 125;
@@ -149,6 +149,7 @@ class CardStore {
     this.refreshing = null;
     this.checkedAt = 0;
     this.candidateCache = new Map();
+    this.selectionIndexes = new Map();
     this.comboCache = new Map();
   }
 
@@ -205,6 +206,7 @@ class CardStore {
     this.loaded = true;
     this.nameIndex = new CardNames(cards);
     this.candidateCache.clear();
+    this.selectionIndexes.clear();
     this.comboCache.clear();
   }
 
@@ -251,7 +253,12 @@ class CardStore {
       throw new Error("Scryfall did not provide an Oracle Cards bulk download.");
     }
 
-    const response = await fetch(oracle.jsonl_download_uri, {
+    const download = new URL(oracle.jsonl_download_uri);
+    if (download.protocol !== "https:" || download.hostname !== "data.scryfall.io" || download.username || download.password || download.port) {
+      throw new Error("Unapproved Scryfall Oracle download origin.");
+    }
+    const response = await fetch(download, {
+      redirect: "error",
       signal: AbortSignal.timeout(180_000),
       headers: {
         "User-Agent": `${this.scryfall.appName} (${this.scryfall.contact})`,
@@ -317,14 +324,30 @@ class CardStore {
     }
   }
 
-  async autocomplete(q) {
-    await this.ensureReady();
-    return this.nameIndex.matches(q).map(({ card }) => card.name);
+  selectionIndex(options) {
+    if (!options) return this.nameIndex;
+    const { format, commanderOnly = false } = options;
+    if (!["commander", "modern", "standard", "pioneer", "pauper"].includes(format)
+        || typeof commanderOnly !== "boolean" || commanderOnly && format !== "commander") throw new Error("Invalid card selection scope.");
+    const key = `${format}:${commanderOnly}`;
+    if (!this.selectionIndexes.has(key)) this.selectionIndexes.set(key, new CardNames(this.cards.filter(card => !selectionIssue(card, options))));
+    return this.selectionIndexes.get(key);
   }
 
-  async inferCard(name) {
+  async autocomplete(q, options) {
     await this.ensureReady();
-    return this.nameIndex.resolve(name);
+    return this.selectionIndex(options).matches(q).map(({ card }) => card.name);
+  }
+
+  async inferCard(name, options) {
+    await this.ensureReady();
+    const index = this.selectionIndex(options);
+    const exact = this.nameIndex.exactMatches(name);
+    if (options && exact?.length === 1) {
+      const reason = selectionIssue(exact[0], options);
+      if (reason) return { status: "ineligible", query: name, suggestions: [], reason };
+    }
+    return index.resolve(name);
   }
 
   candidates({ colorIdentity = [], format = "commander" } = {}) {

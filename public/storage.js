@@ -1,36 +1,50 @@
 const JankBotStorage = (() => {
-  function open() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open("jankbot", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("history");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(new Error("Browser storage unavailable. Your builds cannot be persisted on this device."));
-    });
+  let versions = { history: null, searches: null }, searches = [], loaded = false, writes = Promise.resolve();
+  async function request(url, options) {
+    if (!JankBotAccess.accountId()) throw new Error("Sign in before accessing saved data.");
+    const response = await fetch(url, { ...options, cache: "no-store", signal: AbortSignal.timeout(15000) });
+    const data = await response.json();
+    if (response.status === 401) { void JankBotAccess.lock("Sign in again to access your saved data."); throw new Error("Your session ended. No changes were saved."); }
+    if (!response.ok) throw new Error(data.error || "Cloud storage could not complete the request.");
+    return data;
   }
-
-  async function saveHistory(history) {
-    const db = await open();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction("history", "readwrite");
-        transaction.objectStore("history").put(history, "builds");
-        transaction.oncomplete = resolve;
-        transaction.onabort = () => reject(new Error("Could not save builds to this browser."));
-        transaction.onerror = () => reject(new Error("Could not save builds to this browser."));
-      });
-    } finally { db.close(); }
+  function pack(entry) {
+    const payload = entry.payload, result = payload.result;
+    const id = entry.id || crypto.randomUUID(); entry.id = id; payload.cloudId = id;
+    const items = result.kind === "single_card" ? [result.recommendation, ...result.alternatives] : result.cards;
+    return { id, title: entry.title, format: payload.format, kind: result.kind, anchor: payload.anchor.name,
+      cards: items.map(item => item.card.name), commanders: result.kind === "commander_deck" ? (result.commanders || [payload.anchor]).map(card => card.name) : [],
+      constraints: payload.constraints || result.constraints };
   }
-
+  function unpack(entry) {
+    const items = entry.cards.map(name => ({ card: { name } }));
+    const result = entry.kind === "single_card" ? { kind: entry.kind, recommendation: items[0], alternatives: items.slice(1) }
+      : { kind: entry.kind, cards: items, commanders: entry.commanders.map(name => ({ name })) };
+    return { id: entry.id, title: entry.title, subtitle: `${entry.kind === "single_card" ? 1 : items.length} cards`,
+      payload: { cloudId: entry.id, format: entry.format, anchor: { name: entry.anchor }, constraints: entry.constraints, result } };
+  }
   async function loadHistory() {
-    const db = await open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const request = db.transaction("history").objectStore("history").get("builds");
-        request.onsuccess = () => resolve(request.result || []);
-        request.onerror = () => reject(new Error("Could not load builds from this browser."));
-      });
-    } finally { db.close(); }
+    await writes;
+    const workspace = await request("/api/workspace");
+    versions = { history: workspace.history.version, searches: workspace.searches.version };
+    searches = workspace.searches.entries; loaded = true;
+    return workspace.history.entries.map(unpack);
   }
-
-  return { saveHistory, loadHistory };
+  function save(kind, entries) {
+    const captured = structuredClone(entries);
+    const task = writes.then(async () => {
+      if (!loaded) throw new Error("Load your cloud workspace before saving. Refresh saved data to reconnect.");
+      const result = await request(`/api/workspace/${kind}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: captured, version: versions[kind] }) });
+      versions[kind] = result.version;
+      if (kind === "searches") searches = result.entries;
+    });
+    writes = task.catch(() => {});
+    return task;
+  }
+  function saveHistory(history) { return save("history", history.map(pack)); }
+  async function addSearch(entry) {
+    const next = [{ id: crypto.randomUUID(), at: new Date().toISOString(), ...entry }, ...searches].slice(0, 20);
+    await save("searches", next);
+  }
+  return { loadHistory, saveHistory, addSearch, searches: () => structuredClone(searches) };
 })();

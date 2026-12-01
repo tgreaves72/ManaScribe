@@ -367,7 +367,7 @@ class OllamaClient {
     };
 
     const system = [
-      "You are JankBot, a precise Magic: The Gathering deckbuilding assistant.",
+      "You are Mana Scribe, a precise Magic: The Gathering deckbuilding assistant.",
       "Scryfall and the deterministic scoring engine are the source of truth.",
       "Select evidence-backed wording from the supplied JSON enums. Do not paraphrase card abilities.",
       "Never invent cards, card text, legality, prices, or rules.",

@@ -1,6 +1,8 @@
 param(
   [ValidateRange(1024,65535)][int]$Port = 3000,
-  [Parameter(Mandatory=$true)][string]$PublicOrigin
+  [Parameter(Mandatory=$true)][string]$PublicOrigin,
+  [string]$PrivateDir = "",
+  [string]$DataDir = ""
 )
 $ErrorActionPreference = "Stop"
 if ($PSVersionTable.PSVersion.Major -eq 5) { $env:PSModulePath = Join-Path $env:SystemRoot "System32/WindowsPowerShell/v1.0/Modules" }
@@ -9,7 +11,8 @@ if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Adm
 if (-not $PublicOrigin.StartsWith("https://")) { throw "An HTTPS public origin is required." }
 $project = Split-Path -Parent $PSScriptRoot
 $root = Join-Path $env:ProgramData "JankBotEmployerDemo"
-$private = Join-Path $project ".runtime"
+$private = if ($PrivateDir) { [IO.Path]::GetFullPath($PrivateDir) } else { Join-Path $project ".runtime" }
+$sourceData = if ($DataDir) { [IO.Path]::GetFullPath($DataDir) } else { Join-Path $project "data" }
 $owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $marker = Join-Path $root "managed.json"
 if ((Test-Path -LiteralPath $root) -and -not (Test-Path -LiteralPath $marker)) {
@@ -75,6 +78,18 @@ $fuseDestination = Join-Path $root "app/node_modules/fuse.js/dist"
 New-Item -ItemType Directory -Path $fuseDestination -Force | Out-Null
 foreach ($file in @("package.json", "LICENSE")) { Copy-Item -LiteralPath (Join-Path $project "node_modules/fuse.js/$file") -Destination (Join-Path $root "app/node_modules/fuse.js/$file") -Force }
 Copy-Item -LiteralPath (Join-Path $project "node_modules/fuse.js/dist/fuse.cjs") -Destination (Join-Path $fuseDestination "fuse.cjs") -Force
+foreach ($file in Get-ChildItem -LiteralPath (Join-Path $project 'node_modules/jose') -File -Recurse) {
+  $relative = $file.FullName.Substring($project.Length+1)
+  $target = Join-Path $root "app/$relative"
+  New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+  Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+}
+$firebaseSource = Join-Path $private 'firebase-web.json'
+if (Test-Path -LiteralPath $firebaseSource) {
+  $firebaseContent = Get-Content -LiteralPath $firebaseSource -Raw | ConvertFrom-Json
+  if ($firebaseContent.PSObject.Properties.Name | Where-Object { $_ -notin @('apiKey','authDomain','projectId','appId') }) { throw 'Only public Firebase web identifiers may be deployed.' }
+  Copy-Item -LiteralPath $firebaseSource -Destination (Join-Path $root 'config/firebase-web.json') -Force
+}
 foreach ($directory in @("src", "public")) {
   Get-ChildItem -LiteralPath (Join-Path $project $directory) -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $root "app/$directory/$($_.Name)") -Force }
 }
@@ -83,10 +98,10 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot "verify-demo-account.ps1") -Dest
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "verify-demo-node.js") -Destination (Join-Path $root "app/scripts/verify-demo-node.js") -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "process-environment.ps1") -Destination (Join-Path $root "app/scripts/process-environment.ps1") -Force
 $node = (Get-Command node -ErrorAction Stop).Source
-& $node (Join-Path $PSScriptRoot "prepare-snapshot.js") (Join-Path $project "data/oracle-cards.compact.json") (Join-Path $root "data/oracle-cards.compact.jsonl")
+& $node (Join-Path $PSScriptRoot "prepare-snapshot.js") (Join-Path $sourceData "oracle-cards.compact.json") (Join-Path $root "data/oracle-cards.compact.jsonl")
 if ($LASTEXITCODE -ne 0) { throw "Read-only card snapshot creation failed." }
-Copy-Item -LiteralPath (Join-Path $project "data/metadata.json") -Destination (Join-Path $root "data/metadata.json") -Force
-Copy-Item -LiteralPath (Join-Path $project "data/combos.jsonl") -Destination (Join-Path $root "data/combos.jsonl") -Force
+Copy-Item -LiteralPath (Join-Path $sourceData "metadata.json") -Destination (Join-Path $root "data/metadata.json") -Force
+Copy-Item -LiteralPath (Join-Path $sourceData "combos.jsonl") -Destination (Join-Path $root "data/combos.jsonl") -Force
 $modelRoot = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE ".ollama/models" }
 $profile = Get-Content -LiteralPath (Join-Path $project "model-profile.json") -Raw | ConvertFrom-Json
 if ($profile.model -cnotmatch '^[a-z0-9][a-z0-9.-]*:[a-zA-Z0-9_.-]+$' -or $profile.digest -cnotmatch '^[a-f0-9]{64}$' -or ($null -ne $profile.think -and $profile.think -cne $false)) { throw "Invalid pinned model profile." }
@@ -115,6 +130,6 @@ if ($LASTEXITCODE -ne 0) { throw "Could not grant read access to the Ollama inst
 [pscustomobject]@{Port=$Port;PublicOrigin=$PublicOrigin;NodeExe=$node;OllamaExe=$ollama;Model=$profile.model} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root "config/runtime.json")
 & $node (Join-Path $PSScriptRoot "manage-demo.js") create $root $private
 if ($LASTEXITCODE -ne 0) { throw "Employer access provisioning failed." }
-& $node (Join-Path $PSScriptRoot "manage-demo.js") link $root $private "Resume and portfolio" $PublicOrigin
-if ($LASTEXITCODE -ne 0) { throw "One-click demo link provisioning failed." }
-Write-Output "Restricted demo account and deployment prepared. One-click link: $private/jankbot-link.txt"
+& $node (Join-Path $PSScriptRoot "manage-demo.js") budget $root $private
+if ($LASTEXITCODE -ne 0) { throw "Protected shared usage budget provisioning failed." }
+Write-Output "Restricted account-based deployment prepared. Public site: $PublicOrigin"

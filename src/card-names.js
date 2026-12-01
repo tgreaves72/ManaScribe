@@ -40,15 +40,21 @@ class CardNames {
     return matches;
   }
 
+  exactMatches(query) {
+    const key = normalizeName(query), matches = this.exact.get(key) || [];
+    const canonical = matches.filter(card => normalizeName(card.name) === key);
+    return canonical.length ? canonical : matches;
+  }
+
   resolve(query) {
     const key = normalizeName(query);
-    const exact = this.exact.get(key);
+    const exact = this.exactMatches(query);
     if (exact?.length === 1) return { status: "exact", card: exact[0], query };
     const matches = exact?.length ? exact.map(card => ({ card, score: 0 })) : this.matches(query);
     const first = matches[0];
     const gap = matches[1] ? matches[1].score - first.score : 1;
     // Fuzzy scores are ranking signals, not probabilities. Ambiguity always asks the user.
-    if (!exact && key.length >= 7 && first && first.score <= 0.2 && gap >= 0.12
+    if (!exact.length && key.length >= 7 && first && first.score <= 0.2 && gap >= 0.12
         && Math.abs(normalizeName(first.card.name).length - key.length) <= 3) {
       return { status: "corrected", card: first.card, query };
     }

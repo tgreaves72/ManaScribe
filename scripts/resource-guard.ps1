@@ -66,6 +66,8 @@ if ($Kind -eq "app") {
   $exe = $runtime.NodeExe
   $source = Join-Path $Root "app"
   $read = @($source, $env:DATA_DIR, $env:DEMO_CONFIG, $env:DEMO_USAGE_PATH, "$($env:DEMO_USAGE_PATH).tmp")
+  $firebase = Join-Path $Root 'config/firebase-web.json'
+  if (Test-Path -LiteralPath $firebase) { $env:FIREBASE_CONFIG = $firebase; $read += $firebase }
   $write = @($env:DEMO_USAGE_PATH, "$($env:DEMO_USAGE_PATH).tmp")
   $arguments = @("--permission", "--disable-proto=throw", "--max-old-space-size=512")
   foreach ($item in $read) { $arguments += "`"--allow-fs-read=$item`"" }

@@ -1,11 +1,11 @@
-param([ValidateRange(1024,65535)][int]$Port = 3000, [string]$PublicOrigin = "")
+param([ValidateRange(1024,65535)][int]$Port = 3000, [string]$PublicOrigin = "", [string]$PrivateDir = "", [string]$DataDir = "")
 $ErrorActionPreference = "Stop"
 if ($PSVersionTable.PSVersion.Major -eq 5) { $env:PSModulePath = Join-Path $env:SystemRoot "System32/WindowsPowerShell/v1.0/Modules" }
 . (Join-Path $PSScriptRoot "process-environment.ps1")
 Clear-DemoProcessEnvironment
 $project = Split-Path -Parent $PSScriptRoot
 $root = Join-Path $env:ProgramData "JankBotEmployerDemo"
-$private = Join-Path $project ".runtime"
+$private = if ($PrivateDir) { [IO.Path]::GetFullPath($PrivateDir) } else { Join-Path $project ".runtime" }
 if (-not $PublicOrigin) {
   $tailscaleCommand = Get-Command tailscale -ErrorAction SilentlyContinue
   $exe = if ($tailscaleCommand) { $tailscaleCommand.Source } else { Join-Path $env:ProgramFiles "Tailscale/tailscale.exe" }
@@ -16,7 +16,7 @@ if (-not $PublicOrigin) {
 foreach ($number in @($Port,11435)) {
   if (Get-NetTCPConnection -LocalPort $number -State Listen -ErrorAction SilentlyContinue) { throw "Port $number is occupied. Stop the existing demo before starting it again." }
 }
-& (Join-Path $PSScriptRoot "provision-demo.ps1") -Port $Port -PublicOrigin $PublicOrigin
+& (Join-Path $PSScriptRoot "provision-demo.ps1") -Port $Port -PublicOrigin $PublicOrigin -PrivateDir $private -DataDir $DataDir
 $credential = Import-Clixml -LiteralPath (Join-Path $private "demo-account.xml")
 $control = Get-Content -LiteralPath (Join-Path $private "host-control.json") -Raw | ConvertFrom-Json
 $headers = @{ Authorization = "Bearer $($control.token)" }
@@ -54,7 +54,7 @@ try {
   [pscustomobject]@{Root=$root;Port=$Port;Supervisors=$identities} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $private "demo-processes.json")
   Write-Output "Employer demo started as a non-administrator account with enforced resource limits."
   Write-Output "Public origin: $PublicOrigin"
-  Write-Output "Resume and portfolio hyperlink: $private/jankbot-link.txt"
+  Write-Output "Resume and portfolio hyperlink: $PublicOrigin/"
   Write-Output "Publish with npm run publish:free. Stop with npm run stop:public."
 } catch {
   $launchFailure = $_

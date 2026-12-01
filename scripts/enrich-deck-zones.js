@@ -8,7 +8,7 @@ const { meldComponent } = require("../src/deck-rules");
 async function enrichDeckZones(dataDir = path.resolve(__dirname, "../data")) {
   const indexPath = path.join(dataDir, "oracle-cards.compact.json");
   const cards = JSON.parse(await fs.readFile(indexPath, "utf8"));
-  const client = new ScryfallClient({ appName: "JankBot/2.0", contact: "owner-only deck-zone preparation" });
+  const client = new ScryfallClient({ appName: "ManaScribe/2.0", contact: "owner-only deck-zone preparation" });
   const components = new Map();
   for (let page = 1; ; page++) {
     if (page > 10) throw new Error("Meld metadata exceeded the owner-preparation page limit.");

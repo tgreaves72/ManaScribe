@@ -1,19 +1,28 @@
 {
-  "name": "jankbot",
+  "name": "mana-scribe",
   "version": "1.0.0",
-  "description": "A local MTG deck-building chat app powered by Scryfall and Ollama.",
+  "description": "Format-aware MTG recommendations and Commander deck building with Scryfall, local Ollama, and account-owned cloud saves.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tgreaves72/ManaScribe.git"
+  },
+  "homepage": "https://github.com/tgreaves72/ManaScribe#readme",
+  "bugs": {
+    "url": "https://github.com/tgreaves72/ManaScribe/issues"
+  },
   "main": "server.js",
   "scripts": {
+    "build:auth": "node scripts/build-auth.js",
     "start": "node server.js",
     "dev": "node server.js",
     "setup": "node scripts/prepare-host.js",
     "start:public": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-public.ps1",
     "publish:free": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish-free.ps1",
     "stop:public": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop-public.ps1",
-    "demo:add": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/invitation.ps1",
-    "demo:revoke": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/invitation.ps1 -Revoke",
-    "demo:link": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/invitation.ps1 -Link",
-    "demo:rotate-link": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/invitation.ps1 -RotateLink",
+    "autostart:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-automation.ps1",
+    "autostart:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/automation-control.ps1 -Action Status",
+    "autostart:pause": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/automation-control.ps1 -Action Pause",
+    "autostart:resume": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/automation-control.ps1 -Action Resume",
     "test": "node --test",
     "evaluate": "node --max-old-space-size=512 scripts/evaluate.js",
     "evaluate:llm": "node scripts/evaluate-llm.js",
@@ -27,7 +36,9 @@
     "mtg",
     "scryfall",
     "ollama",
-    "deckbuilder"
+    "deckbuilder",
+    "commander",
+    "firebase"
   ],
   "author": "",
   "license": "MIT",
@@ -35,9 +46,13 @@
     "node": ">=22"
   },
   "dependencies": {
-    "fuse.js": "7.1.0"
+    "fuse.js": "7.1.0",
+    "jose": "6.2.18"
   },
   "devDependencies": {
+    "@firebase/app": "0.16.7",
+    "@firebase/auth": "1.13.11",
+    "esbuild": "0.28.2",
     "lucide-static": "0.468.0",
     "stream-json": "3.7.0"
   }

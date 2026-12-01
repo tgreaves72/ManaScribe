@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    match /users/{uid}/workspace/{kind} {
+      allow get: if owner(uid) && kind in ['history', 'searches'];
+      allow create, update: if owner(uid)
+        && kind in ['history', 'searches']
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'content'])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 120000;
+      allow list, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

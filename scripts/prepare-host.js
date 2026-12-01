@@ -16,7 +16,7 @@ async function prepare() {
   }
   const store = new CardStore({
     dataDir: path.resolve(process.env.DATA_DIR || path.join(__dirname, "..", "data")),
-    scryfall: new ScryfallClient({ appName: "JankBot/1.0", contact: process.env.SCRYFALL_CONTACT || "JankBot self-hosted" })
+    scryfall: new ScryfallClient({ appName: "ManaScribe/1.0", contact: process.env.SCRYFALL_CONTACT || "Mana Scribe self-hosted" })
   });
   console.log("Preparing current Scryfall data...");
   await store.ensureReady();

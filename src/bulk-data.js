@@ -1,7 +1,7 @@
 const { Readable } = require("node:stream");
 const { createGunzip } = require("node:zlib");
 const { jsonLines } = require("./scryfall");
-const HEADERS = { "User-Agent": "JankBot/2.0 (owner-controlled dataset preparation)", Accept: "application/json" };
+const HEADERS = { "User-Agent": "ManaScribe/2.0 (owner-controlled dataset preparation)", Accept: "application/json" };
 async function* bulkRows(url) {
   const target = new URL(url);
   if (target.protocol !== "https:" || target.hostname !== "data.scryfall.io") throw new Error("Unapproved bulk-data origin.");

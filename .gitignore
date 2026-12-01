@@ -4,3 +4,7 @@ npm-debug.log*
 .env
 .env.*
 .runtime/
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*

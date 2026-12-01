@@ -8,13 +8,15 @@ class HttpError extends Error {
   }
 }
 
-function securityHeaders(res) {
+function securityHeaders(res, firebase = null) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://cards.scryfall.io; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  const authDomain = firebase ? `https://${firebase.authDomain}` : "";
+  const authConnections = firebase ? ` https://identitytoolkit.googleapis.com https://securetoken.googleapis.com ${authDomain}` : "";
+  res.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'${firebase ? " https://apis.google.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' https://cards.scryfall.io; connect-src 'self'${authConnections}; frame-src ${authDomain || "'none'"}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`);
 }
 
 function checkOrigin(req, publicOrigin) {

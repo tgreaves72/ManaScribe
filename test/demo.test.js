@@ -142,7 +142,7 @@ test("Node permission mode blocks ungranted file reads and subprocesses", () => 
 });
 
 test("model output cannot override the selected format or price setting", async t => {
-  const anchor = { name: "Test Anchor", type_line: "Creature", oracle_text: "Create a token.", color_identity: [], keywords: [], cmc: 2, cheapest_usd: 1 };
+  const anchor = { name: "Test Anchor", type_line: "Creature", oracle_text: "Create a token.", color_identity: [], keywords: [], cmc: 2, cheapest_usd: 1, legalities: { modern: "legal" } };
   const candidate = { ...anchor, name: "Test Candidate" };
   const formats = [];
   const store = {

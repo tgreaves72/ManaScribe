@@ -71,7 +71,7 @@ class DemoAccess {
 
   require(req) {
     const session = this.session(req);
-    if (!session) throw new HttpError(401, "Open JankBot using your demo invitation link.");
+    if (!session) throw new HttpError(401, "Open Mana Scribe using your demo invitation link.");
     return session;
   }
 

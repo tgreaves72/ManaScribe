@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Build budget Commander decks and discover Magic: The Gathering card synergies with JankBot.">
-    <title>JankBot</title>
-    <link rel="stylesheet" href="/styles.css?v=workshop-11">
+    <meta name="description" content="Build budget Commander decks and discover Magic The Gathering card synergies with Mana Scribe.">
+    <title>Mana Scribe</title>
+    <link rel="stylesheet" href="/styles.css?v=format-selection-1">
   </head>
   <body>
     <header class="masthead">
       <img class="masthead-art" src="/art-command-tower.jpg" alt="Command Tower artwork by Josu Solano" width="626" height="457">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon icon-layers"></span></span><div><h1>JankBot</h1><p>Magic: The Gathering deck workshop</p></div></div>
-      <div class="masthead-controls"><span class="edition-label">THE COMMAND ZONE</span><button id="demoSignOut" class="icon-button sign-out-button" type="button" aria-label="Sign out" title="Sign out of JankBot" hidden><span class="icon icon-log-out" aria-hidden="true"></span><span>Sign out</span></button></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon icon-layers"></span></span><div><h1>Mana Scribe</h1><p>Magic The Gathering deck workshop</p></div></div>
+      <div class="masthead-controls"><button id="demoSignOut" class="icon-button sign-out-button" type="button" aria-label="Sign out" title="Sign out of Mana Scribe" hidden><span class="icon icon-log-out" aria-hidden="true"></span><span>Sign out</span></button></div>
     </header>
     <nav class="workspace-tabs" aria-label="Workspace views" role="tablist">
       <button type="button" role="tab" aria-selected="true" data-view="chat">Chat</button>
@@ -21,7 +21,8 @@
     <main class="shell">
       <aside class="rail" aria-label="Saved builds">
         <details class="library-drawer" id="libraryDrawer" open>
-        <summary><span class="icon icon-book-open" aria-hidden="true"></span>Your spellbook</summary>
+        <summary aria-label="Saved builds and card data" title="Saved builds and card data"><span class="icon icon-book-open" aria-hidden="true"></span><span class="library-label">Saved builds</span></summary>
+        <div class="library-content">
         <button class="sync-button" id="syncButton" type="button" hidden>
           <span class="icon">R</span>
           <span>Refresh Scryfall</span>
@@ -33,11 +34,14 @@
 
         <section>
           <h2>Saved builds</h2>
+          <div class="cloud-controls"><button type="button" id="refreshWorkspace" title="Refresh account data">Refresh</button><button type="button" id="saveWorkspace" title="Save current build to your account">Save build</button></div>
+          <p id="cloudStatus" class="cloud-status" role="status">Connecting to your account...</p>
           <div class="history" id="history"></div>
         </section>
+        <section><h2>Recent searches</h2><div id="searchHistory" class="history"></div></section>
 
         <section class="status-card">
-          <h2>The archive</h2>
+          <h2>Card data</h2>
           <dl>
             <div>
               <dt>Cards</dt>
@@ -58,14 +62,15 @@
           </dl>
         </section>
         <a class="art-credit" href="/credits.txt" target="_blank" rel="noopener noreferrer">Card art &amp; credits</a>
+        </div>
         </details>
       </aside>
 
       <section class="chat-panel" aria-label="Chat">
         <div class="chat-top">
-          <div>
-            <p class="eyebrow">Drafting table</p>
-            <h2>Deck workshop</h2>
+          <div class="workshop-heading">
+            <h2 id="workshopTitle">Choose your Commander</h2>
+            <div class="chosen-anchor" id="chosenAnchor" hidden><button type="button" id="changeAnchor" class="icon-button" aria-label="Choose a different card" title="Choose a different card"><span class="icon icon-pencil-line" aria-hidden="true"></span></button></div>
           </div>
           <div class="selectors">
             <label>
@@ -84,7 +89,7 @@
             </label>
           </div>
         </div>
-        <details class="constraint-bar">
+        <details class="constraint-bar" id="deckConstraints" hidden>
           <summary>Deck constraints <span id="constraintSummary">37 lands &middot; no total limit</span></summary>
           <div class="constraint-fields">
             <label>Total purchase budget ($)<input id="totalBudget" type="number" min="1" max="10000" step="0.01" form="chatForm"></label>
@@ -95,19 +100,19 @@
 
         <div class="messages" id="messages" role="log" aria-label="Conversation" aria-live="polite">
           <section class="opening" id="opening">
-            <p class="eyebrow">A legend. A plan. Ninety-nine cards.</p>
-            <h3>Choose your commander</h3>
-            <div class="commander-gallery">
-              <button type="button" class="commander-choice" data-commander="Teysa Karlov"><img src="/card-teysa.jpg" alt="Teysa Karlov Magic card" width="488" height="680"><span>Teysa Karlov</span><small>Death &amp; sacrifice</small></button>
-              <button type="button" class="commander-choice" data-commander="Yarok, the Desecrated"><img src="/card-yarok.jpg" alt="Yarok, the Desecrated Magic card" width="488" height="680"><span>Yarok</span><small>Enter-the-battlefield value</small></button>
-              <button type="button" class="commander-choice" data-commander="Niv-Mizzet, Parun"><img src="/card-niv.jpg" alt="Niv-Mizzet, Parun Magic card" width="488" height="680"><span>Niv-Mizzet</span><small>Draw &amp; spells</small></button>
+            <div class="commander-search"><label class="sr-only" id="commanderSearchLabel" for="commanderSearch">Search legal Commanders</label><input id="commanderSearch" type="search" placeholder="Search legal Commanders" maxlength="160" autocomplete="off" aria-autocomplete="list" aria-controls="commanderSuggestions" aria-describedby="anchorError"><div id="commanderSuggestions" class="commander-suggestions" aria-label="Eligible card suggestions"></div><p id="anchorError" role="status" aria-live="polite"></p></div>
+            <h3 class="sr-only">Commander examples</h3>
+            <div class="commander-gallery" id="commanderExamples">
+              <button type="button" class="commander-choice" data-commander="Teysa Karlov" aria-label="Choose Teysa Karlov"><img src="/card-teysa.jpg" alt="" width="488" height="680"><span>Teysa Karlov</span><small>Death &amp; sacrifice</small></button>
+              <button type="button" class="commander-choice" data-commander="Yarok, the Desecrated" aria-label="Choose Yarok, the Desecrated"><img src="/card-yarok.jpg" alt="" width="488" height="680"><span>Yarok</span><small>Enter-the-battlefield value</small></button>
+              <button type="button" class="commander-choice" data-commander="Niv-Mizzet, Parun" aria-label="Choose Niv-Mizzet, Parun"><img src="/card-niv.jpg" alt="" width="488" height="680"><span>Niv-Mizzet</span><small>Draw &amp; spells</small></button>
             </div>
           </section>
         </div>
 
         <form class="composer" id="chatForm">
           <div class="autocomplete-wrap">
-            <input id="messageInput" autocomplete="off" placeholder="Build a deck around your favorite card..." aria-label="Chat message" aria-autocomplete="list" aria-controls="suggestions" maxlength="700">
+            <input id="messageInput" autocomplete="off" placeholder="Ask about a card or a deck..." aria-label="Chat message" aria-autocomplete="list" aria-controls="suggestions" maxlength="700">
             <div class="suggestions" id="suggestions" aria-label="Card name suggestions"></div>
           </div>
           <button type="submit" aria-label="Send" title="Send request">
@@ -122,8 +127,7 @@
         <div class="hero-card" id="heroCard">
           <div class="empty-card-slot"><span class="icon icon-layers" aria-hidden="true"></span></div>
           <div>
-            <p class="eyebrow">On the table</p>
-            <h2>No active build</h2>
+            <h2>No card selected</h2>
           </div>
         </div>
         <div id="cardEvidence" class="card-evidence"></div>
@@ -172,7 +176,7 @@
         </section>
 
         <section class="deck-section">
-          <h2>Decklist</h2>
+          <h2 id="deckSectionTitle">Decklist</h2>
           <div class="deck-controls">
             <input id="deckFilter" type="search" aria-label="Filter deck cards" placeholder="Find a name, role or type">
             <label>Sort<select id="deckSort"><option value="score">Synergy</option><option value="name">Name</option><option value="price">Price</option><option value="mana">Mana value</option></select></label>
@@ -247,25 +251,41 @@
     </dialog>
 
     <dialog class="access-dialog" id="demoAccess" aria-labelledby="demoAccessTitle">
-      <div>
-        <p class="eyebrow">JankBot</p>
-        <h2 id="demoAccessTitle">Demo invitation required</h2>
-        <p>Open the JankBot link from my resume or personal website.</p>
-        <p id="demoAccessError" class="invalid-text" role="alert"></p>
+      <div class="auth-scene">
+        <div class="auth-content">
+          <a class="auth-brand" href="/" aria-label="Mana Scribe home"><span class="icon icon-book-open" aria-hidden="true"></span>Mana Scribe</a>
+          <h2 id="demoAccessTitle">Sign in</h2>
+          <div class="auth-modes" aria-label="Account access"><button type="button" data-auth-mode="signin" aria-pressed="true">Sign in</button><button type="button" data-auth-mode="signup" aria-pressed="false">Create account</button></div>
+          <button type="button" id="authGoogle" class="auth-google">Continue with Google</button>
+          <div class="auth-divider" id="authDivider"><span>or</span></div>
+          <form id="authForm">
+            <label for="authEmail">Email</label><input id="authEmail" name="email" type="email" autocomplete="username" maxlength="254" required>
+            <div id="authPasswordField"><label for="authPassword">Password</label><input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required aria-describedby="authPasswordHint"><p id="authPasswordHint" class="auth-hint" hidden>At least 12 characters.</p><label class="auth-show-password"><input id="authShowPassword" type="checkbox">Show password</label></div>
+            <button type="button" class="auth-text-button" id="forgotPassword">Forgot password?</button>
+            <button type="submit" class="auth-submit" id="authSubmit">Sign in</button>
+            <button type="button" class="auth-text-button" id="authBack" hidden>Back to sign in</button>
+          </form>
+          <div id="authVerification" class="auth-verification" hidden><p>Check your inbox for a verification email.</p><button type="button" class="auth-submit" id="authVerified">I verified my email</button><button type="button" id="authResend">Resend verification email</button><button type="button" class="auth-text-button" id="authVerificationBack">Back to sign in</button></div>
+          <p id="authNotice" class="auth-notice" role="status" aria-live="polite"></p>
+          <p id="demoAccessError" class="invalid-text" role="alert"></p>
+          <p class="auth-privacy">Your password is handled by Firebase Authentication. Mana Scribe never stores it.</p>
+          <a class="auth-credits" href="/credits.txt" target="_blank" rel="noopener noreferrer">Art &amp; credits</a>
+        </div>
       </div>
     </dialog>
     <dialog class="access-dialog" id="signOutDialog" aria-labelledby="signOutTitle" aria-describedby="signOutDescription">
-      <h2 id="signOutTitle">Sign out of JankBot?</h2>
-      <p id="signOutDescription">You will need to reopen the invitation link to return. Your saved decks will remain in this browser.</p>
+      <h2 id="signOutTitle">Sign out of Mana Scribe?</h2>
+      <p id="signOutDescription">You will need to sign in again to return. Your saved decks remain in this browser, separated by account.</p>
       <p id="signOutError" class="invalid-text" role="alert"></p>
       <div class="sign-out-actions">
         <button id="cancelSignOut" type="button" autofocus>Cancel</button>
         <button id="confirmSignOut" type="button"><span class="icon icon-log-out" aria-hidden="true"></span>Sign out</button>
       </div>
     </dialog>
-    <script src="/access.js?v=workshop-11"></script>
-    <script src="/storage.js?v=workshop-11"></script>
+    <script src="/access.js?v=accounts-1"></script>
+    <script src="/storage.js?v=accounts-1"></script>
     <script src="/deck-io.js?v=workshop-11"></script>
-    <script src="/app.js?v=workshop-11"></script>
+    <script src="/conversation.js?v=commander-12"></script>
+    <script src="/app.js?v=format-selection-3"></script>
   </body>
 </html>

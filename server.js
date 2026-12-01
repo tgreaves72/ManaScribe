@@ -7,10 +7,13 @@ const { OllamaClient } = require("./src/ollama");
 const { loadProfile } = require("./src/model-profile");
 const { recommendCard, buildCommanderDeck, validateCommanderDeck, roles, scoreCard, deckStats: calculateDeckStats } = require("./src/recommender");
 const { constraintsInput } = require("./src/constraints");
-const { copyLimit, mainDeckIssue, isBasic } = require("./src/deck-rules");
+const { copyLimit, mainDeckIssue, isBasic, selectionIssue } = require("./src/deck-rules");
 const { exactCard, readWorkspace, directAction, modelContext, proposedConstraints, analyze, replacements, diffCards } = require("./src/workspace");
 const { HttpError, securityHeaders, checkOrigin, VisitorSessions, RateLimiter, ChatJobs } = require("./src/hosting");
 const { DemoAccess } = require("./src/demo-access");
+const { AccountAccess } = require("./src/account-access");
+const { FirebaseIdentity } = require("./src/firebase-identity");
+const { CloudWorkspace } = require("./src/cloud-workspace");
 const { directRequest, normalizeName } = require("./src/card-names");
 
 const FORMATS = new Set(["commander", "modern", "standard", "pioneer", "pauper"]);
@@ -60,6 +63,19 @@ function textInput(value, field, max = 160) {
 function formatInput(value = "commander") {
   if (!FORMATS.has(value)) throw new HttpError(400, "Unsupported format.");
   return value;
+}
+function selectionScope(format, intent) {
+  return { format, commanderOnly: format === "commander" && ["build_deck", "revise_constraints"].includes(intent) };
+}
+function searchScope(url) {
+  const format = formatInput(url.searchParams.get("format") || "commander");
+  const purpose = url.searchParams.get("purpose") || "card";
+  if (!["card", "commander"].includes(purpose) || purpose === "commander" && format !== "commander") throw new HttpError(400, "Invalid card search purpose for this format.");
+  return { format, commanderOnly: purpose === "commander" };
+}
+function requireSelection(card, scope) {
+  const issue = selectionIssue(card, scope);
+  if (issue) throw new HttpError(422, issue);
 }
 
 function deckStats(items, constraints) { return calculateDeckStats(items, constraints); }
@@ -130,7 +146,7 @@ async function serveStatic(req, res, pathname) {
   const target = path.resolve(PUBLIC_DIR, `.${pathname === "/" ? "/index.html" : pathname}`);
   const relative = path.relative(PUBLIC_DIR, target);
   if (relative.startsWith("..") || path.isAbsolute(relative) || relative.includes(":")) throw new HttpError(403, "Forbidden.");
-  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "deck-io.js", "credits.txt",
+  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "auth-provider.js", "deck-io.js", "conversation.js", "credits.txt",
     "art-command-tower.jpg", "card-teysa.jpg", "card-yarok.jpg", "card-niv.jpg",
     ...["send", "log-out", "download", "pencil-line", "plus", "x", "trash-2", "check", "layers", "book-open", "undo-2", "redo-2", "upload"].map(name => `icon-${name}.svg`)]);
   if (!allowed.has(relative)) throw new HttpError(404, "Not found.");
@@ -144,10 +160,10 @@ async function serveStatic(req, res, pathname) {
   createReadStream(target).on("error", () => res.destroy()).pipe(res);
 }
 
-function createApp({ store, ollama, demo = null, production = process.env.NODE_ENV === "production", publicOrigin = process.env.PUBLIC_ORIGIN || "", sessionSecret = process.env.SESSION_SECRET } = {}) {
+function createApp({ store, ollama, demo = null, cloudWorkspace = null, production = process.env.NODE_ENV === "production", publicOrigin = process.env.PUBLIC_ORIGIN || "", sessionSecret = process.env.SESSION_SECRET } = {}) {
   const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
   const profile = loadProfile(), model = profile.model;
-  store ||= new CardStore({ dataDir, snapshotOnly: true, scryfall: new ScryfallClient({ appName: "JankBot/1.0", contact: process.env.SCRYFALL_CONTACT || "JankBot self-hosted" }) });
+  store ||= new CardStore({ dataDir, snapshotOnly: true, scryfall: new ScryfallClient({ appName: "ManaScribe/1.0", contact: process.env.SCRYFALL_CONTACT || "Mana Scribe self-hosted" }) });
   ollama ||= new OllamaClient({ baseUrl: process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434", ...profile, demo: Boolean(demo) });
   if (publicOrigin) publicOrigin = new URL(publicOrigin).origin;
   const sessions = new VisitorSessions({ secret: sessionSecret, secure: publicOrigin.startsWith("https://") });
@@ -175,11 +191,13 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
     stage("Searching cards");
     await store.ensureReady();
     const resolution = workspace && (contextual || !parsed.cardName) ? { status: "context", card: workspace.anchor, query: workspace.anchor.name }
-      : prepared.resolution || (parsed.cardName ? await store.inferCard(parsed.cardName) : null);
+      : prepared.resolution || (parsed.cardName ? await store.inferCard(parsed.cardName, selectionScope(format, parsed.intent)) : null);
     if (!resolution) throw new HttpError(422, "Name a card or load a deck to continue.");
+    if (resolution.status === "ineligible") throw new HttpError(422, resolution.reason);
     if (!resolution.card) return { kind: "clarification", resolution: { ...resolution, intent: parsed.intent }, message: body.message,
       format, maxPrice: body.maxPrice };
     const anchor = resolution.card;
+    if (["build_deck", "revise_constraints", "recommend_card"].includes(parsed.intent)) requireSelection(anchor, selectionScope(format, parsed.intent));
     if (["build_deck", "revise_constraints", "recommend_card"].includes(parsed.intent) && mainDeckIssue(anchor)) {
       throw new HttpError(422, `${anchor.name}: ${mainDeckIssue(anchor)}`);
     }
@@ -218,9 +236,23 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
       if (demo && !req.headers.origin) throw new HttpError(403, "A same-origin request is required.");
     }
     if (url.pathname === "/api/session" && req.method === "GET") {
-      return sendJson(res, 200, demo ? demo.view(demo.session(req)) : { enabled: false, authenticated: true });
+      return sendJson(res, 200, demo ? demo.view(await demo.session(req)) : { enabled: false, authenticated: true });
     }
-    if (url.pathname === "/api/demo/login" && req.method === "POST" && demo) {
+    if (url.pathname === "/api/auth/config" && req.method === "GET" && demo?.mode === "accounts") {
+      if (!demo.publicConfig) throw new HttpError(503, "Account sign-in setup is in progress. Please return later.");
+      return sendJson(res, 200, demo.publicConfig);
+    }
+    if (url.pathname === "/api/auth/session" && req.method === "POST" && demo?.mode === "accounts") {
+      const body = await readBody(req, 16 * 1024);
+      if (Object.keys(body).length !== 1 || typeof body.idToken !== "string") throw new HttpError(400, "A sign-in token is required.");
+      return sendJson(res, 200, demo.view(await demo.exchange(req, res, body.idToken)));
+    }
+    if (url.pathname === "/api/auth/logout" && req.method === "POST" && demo?.mode === "accounts") {
+      await readBody(req, 1024); demo.logout(req, res);
+      return sendJson(res, 200, demo.view(null));
+    }
+    if (url.pathname.startsWith("/api/demo/") && demo?.mode === "accounts") throw new HttpError(410, "Invitation links have been retired. Sign in to Mana Scribe.");
+    if (url.pathname === "/api/demo/login" && req.method === "POST" && demo && demo.mode !== "accounts") {
       const body = await readBody(req, 1024);
       return sendJson(res, 200, demo.view(demo.login(req, res, body.code)));
     }
@@ -234,13 +266,47 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
     }
     if (production && ["/api/sync", "/api/ollama/pull", "/api/ollama/status"].includes(url.pathname)) throw new HttpError(404, "Not found.");
     const hostProbe = demo?.isHost(req) && ["/api/health", "/api/ready"].includes(url.pathname);
-    const demoSession = demo && !hostProbe ? demo.require(req) : null;
+    const demoSession = demo && !hostProbe ? await demo.require(req) : null;
     const owner = demo ? demoSession?.id : sessions.get(req, res);
     const polling = url.pathname.startsWith("/api/jobs/");
     limits.check(`${owner}:${polling ? "poll" : "api"}`, { limit: polling ? 300 : 120 });
+    if (url.pathname.startsWith("/api/workspace")) {
+      if (demo?.mode !== "accounts" || !cloudWorkspace) throw new HttpError(503, "Account storage is not configured.");
+      limits.check(`${owner}:workspace`, { limit: 30 });
+      if (url.pathname === "/api/workspace" && req.method === "GET") {
+        return sendJson(res, 200, { history: await cloudWorkspace.read(demoSession, "history"), searches: await cloudWorkspace.read(demoSession, "searches") });
+      }
+      if (["/api/workspace/history", "/api/workspace/searches"].includes(url.pathname) && req.method === "POST") {
+        const body = await readBody(req, 160_000);
+        if (Object.keys(body).some(key => !["version", "entries"].includes(key)) || !Object.hasOwn(body, "version")) throw new HttpError(400, "Supply only workspace entries and revision.");
+        const kind = url.pathname.endsWith("/history") ? "history" : "searches";
+        return sendJson(res, 200, await cloudWorkspace.write(demoSession, kind, body.entries, body.version));
+      }
+      if (url.pathname === "/api/workspace/build" && req.method === "GET") {
+        const id = textInput(url.searchParams.get("id"), "Build identifier", 36);
+        const history = await cloudWorkspace.read(demoSession, "history");
+        const entry = history.entries.find(item => item.id === id);
+        if (!entry) throw new HttpError(404, "Saved build not found in your account.");
+        const anchor = await exactCard(store, entry.anchor);
+        let result;
+        if (entry.kind === "single_card") {
+          const items = [];
+          for (const name of entry.cards) {
+            const card = await exactCard(store, name);
+            const item = scoreCard(anchor, card, entry.constraints);
+            if (!item || mainDeckIssue(card) || card.legalities?.[entry.format] !== "legal") throw new HttpError(422, "A saved recommendation is no longer legal in the current catalog.");
+            items.push(item);
+          }
+          result = { kind: "single_card", recommendation: items[0], alternatives: items.slice(1), constraints: entry.constraints };
+        } else result = await validateDeckPayload({ format: entry.format, cards: entry.cards, commander: entry.commanders[0], commanders: entry.commanders, constraints: entry.constraints }, store);
+        return sendJson(res, 200, { cloudId: entry.id, anchor, format: entry.format, constraints: entry.constraints, result,
+          response: { text: "Saved build refreshed against the current catalog. Review its current prices and validation status." }, model: { used: false } });
+      }
+      throw new HttpError(404, "Not found.");
+    }
     if (url.pathname === "/api/health" && req.method === "GET") {
       const status = await ollama.status();
-      return sendJson(res, 200, { ok: true, ollamaModel: model, ollama: { reachable: status.reachable, requestedModel: model, modelAvailable: status.modelAvailable }, cache: await store.metadata(), capabilities: { maintenance: !production && !store.snapshotOnly, asyncChat: true, employerDemo: Boolean(demo), oneClickDemo: Boolean(demo?.config.invites.some(invite => invite.kind === "link" && demo.invite(invite.id))) }, deployment: { publicOrigin, accessRequired: Boolean(demo) } });
+      return sendJson(res, 200, { ok: true, ollamaModel: model, ollama: { reachable: status.reachable, requestedModel: model, modelAvailable: status.modelAvailable }, cache: await store.metadata(), capabilities: { maintenance: !production && !store.snapshotOnly, asyncChat: true, employerDemo: Boolean(demo), accountAccess: demo?.mode === "accounts", accountConfigured: Boolean(demo?.publicConfig), oneClickDemo: Boolean(demo?.config?.invites.some(invite => invite.kind === "link" && demo.invite(invite.id))) }, deployment: { publicOrigin, accessRequired: Boolean(demo) } });
     }
     if (url.pathname === "/api/ready" && req.method === "GET") {
       const status = await ollama.status();
@@ -285,12 +351,15 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
         if (!["build_deck", "recommend_card"].includes(body.intent)) throw new HttpError(400, "Select a supported request type.");
         const selected = await store.resolveCard(body.anchorName);
         if (!selected || selected.name !== body.anchorName) throw new HttpError(422, "Select an exact card from the suggested choices.");
+        requireSelection(selected, selectionScope(body.format, body.intent));
         prepared.parsed = { intent: body.intent, cardName: body.anchorName, source: "selection" };
         prepared.resolution = { status: "selected", card: selected, query: body.anchorName };
       } else {
         prepared.parsed = directRequest(body.message);
         if (prepared.parsed) {
-          prepared.resolution = await store.inferCard(prepared.parsed.cardName);
+          prepared.resolution = await store.inferCard(prepared.parsed.cardName, selectionScope(body.format, prepared.parsed.intent));
+          if (prepared.resolution.status === "ineligible") throw new HttpError(422, prepared.resolution.reason);
+          if (prepared.resolution.card) requireSelection(prepared.resolution.card, selectionScope(body.format, prepared.parsed.intent));
           if (!prepared.resolution.card) return sendJson(res, 200, { kind: "clarification", resolution: { ...prepared.resolution, intent: prepared.parsed.intent },
             message: body.message, format: body.format, maxPrice: body.maxPrice });
         }
@@ -305,11 +374,21 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
     if (url.pathname === "/api/autocomplete" && req.method === "GET") {
       const q = String(url.searchParams.get("q") || "").trim();
       if (q.length > 160) throw new HttpError(400, "Search is too long.");
-      return sendJson(res, 200, { data: q.length < 2 ? [] : await store.autocomplete(q) });
+      const scope = searchScope(url);
+      return sendJson(res, 200, { data: q.length < 2 ? [] : await store.autocomplete(q, scope) });
+    }
+    if (url.pathname === "/api/selection" && req.method === "GET") {
+      const name = textInput(url.searchParams.get("name"), "Card name");
+      const scope = searchScope(url);
+      const resolution = await store.inferCard(name, scope);
+      if (resolution.status === "ineligible") throw new HttpError(422, resolution.reason);
+      if (resolution.card) requireSelection(resolution.card, scope);
+      return sendJson(res, 200, resolution);
     }
     if (url.pathname === "/api/card" && req.method === "GET") {
       const name = textInput(url.searchParams.get("name"), "Card name");
       const card = await store.resolveCard(name);
+      if (card) requireSelection(card, searchScope(url));
       return sendJson(res, card ? 200 : 404, card || { error: "Card not found." });
     }
     if (url.pathname === "/api/deck/validate" && req.method === "POST") {
@@ -331,7 +410,7 @@ function createApp({ store, ollama, demo = null, production = process.env.NODE_E
   }
 
   const server = http.createServer(async (req, res) => {
-    securityHeaders(res);
+    securityHeaders(res, demo?.publicConfig);
     if (publicOrigin.startsWith("https://")) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     try {
       if (req.url.length > 2048) throw new HttpError(414, "Request URL is too long.");
@@ -371,14 +450,17 @@ async function main() {
       throw new Error("Public hosting requires employer access configuration and an HTTPS public origin.");
     }
     const config = JSON.parse(await fs.readFile(process.env.DEMO_CONFIG, "utf8"));
-    demo = new DemoAccess({ config, usagePath: process.env.DEMO_USAGE_PATH });
+    let identity = null;
+    if (process.env.FIREBASE_CONFIG) identity = new FirebaseIdentity(JSON.parse(await fs.readFile(process.env.FIREBASE_CONFIG, "utf8")));
+    demo = new AccountAccess({ config, usagePath: process.env.DEMO_USAGE_PATH, identity });
     await demo.initialize();
   }
-  const { server, store } = createApp({ demo });
+  const cloudWorkspace = demo?.publicConfig ? new CloudWorkspace({ projectId: demo.publicConfig.projectId }) : null;
+  const { server, store } = createApp({ demo, cloudWorkspace });
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || "127.0.0.1";
   await store.ensureReady();
-  server.listen(port, host, () => console.log(`JankBot listening on http://${host}:${port}`));
+  server.listen(port, host, () => console.log(`Mana Scribe listening on http://${host}:${port}`));
   const shutdown = () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(1), 10_000).unref(); };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
