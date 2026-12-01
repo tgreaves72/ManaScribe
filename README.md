@@ -2,6 +2,8 @@
 
 JankBot is an employer-review MTG card and Commander deck demo. Scryfall supplies card data, local Ollama parses chat requests, and the scoring engine ranks cards. Employers can inspect cards, generate Commander decks, edit and validate lists, and export results.
 
+For example, ask “Build a Commander deck around Teysa Karlov under $75.” JankBot ranks cards for the idea and assembles a 100-card list. The server checks card eligibility, commander color identity, copy limits, and estimated purchase cost. See the [$20 deck-building test](https://github.com/tgreaves72/JankBot/blob/eb08aa8d58b1a3e7168cf11d7b702b23b59943b0/test/workspace.test.js#L66-L72) for a working example and the [local model benchmarks](docs/model-benchmark.md) for the results behind the model choice.
+
 ## Protected Employer Demo
 
 The native Windows deployment requires a one-click demo invitation. Employers click a hyperlink labeled **JankBot**, and the app establishes a restricted session without asking for a code. Seeing the public HTML does not grant access to inference, card search, deck validation, model status, or other visitors' jobs. There is no anonymous API access and no geographic filtering: invitations control access regardless of country.
