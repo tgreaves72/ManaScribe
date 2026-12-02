@@ -28,10 +28,12 @@ const editorAddInput = $("#editorAddInput");
 const editorSuggestions = $("#editorSuggestions");
 
 async function apiFetch(url, options) {
-  const response = await fetch(url, { ...options, signal: options?.signal || AbortSignal.timeout(15_000) });
+  const account = JankBotAccess.accountId();
+  const response = await fetch(ManaScribePaths.api(url), { ...options,
+    headers: { ...options?.headers, ...(account ? { "X-ManaScribe-Account": account } : {}) }, signal: options?.signal || AbortSignal.timeout(15_000) });
   if (response.status === 401) {
     void JankBotAccess.lock();
-    throw new Error("Your session expired. Sign in to Mana Scribe to continue.");
+    throw new Error(JankBotAccess.mode === "public" ? "Your visitor session expired. Try again." : "Your session expired. Sign in to Mana Scribe to continue.");
   }
   return response;
 }
@@ -75,11 +77,13 @@ function renderHealth(data) {
   state.metadata = data.cache;
   $("#cardCount").textContent = data.cache?.cardCount?.toLocaleString?.() || "not synced";
   $("#updatedAt").textContent = data.cache?.updatedAt ? new Date(data.cache.updatedAt).toLocaleString() : "not synced";
-  const requested = data.ollama?.requestedModel || data.ollamaModel || "Unavailable";
+  const modelStatus = data.model || data.ollama;
+  state.progressTransport = data.capabilities?.progressTransport || "events";
+  const requested = modelStatus?.requestedModel || data.ollamaModel || "Unavailable";
   $("#modelName").textContent = requested;
-  if (!data.ollama?.reachable) {
+  if (!modelStatus?.reachable) {
     $("#ollamaStatus").textContent = "service offline";
-  } else if (!data.ollama?.modelAvailable) {
+  } else if (!modelStatus?.modelAvailable) {
     $("#ollamaStatus").textContent = "model missing";
   } else {
     $("#ollamaStatus").textContent = "ready";
@@ -209,8 +213,9 @@ function renderSearches() {
   $("#searchHistory").innerHTML = JankBotStorage.searches().map((entry, index) => `<button class="history-item" type="button" data-search-index="${index}"><strong>${escapeHtml(entry.message)}</strong><span>${escapeHtml(entry.format)} · ${money(entry.maxPrice)} per card</span></button>`).join("") || '<p class="empty-history">No saved searches</p>';
 }
 async function persistHistory() {
-  $("#cloudStatus").textContent = "Saving to your account...";
-  try { await JankBotStorage.saveHistory(state.history); $("#cloudStatus").textContent = "Saved to your account"; }
+  const destination = JankBotStorage.mode === "browser" ? "this browser" : "your account";
+  $("#cloudStatus").textContent = `Saving to ${destination}...`;
+  try { await JankBotStorage.saveHistory(state.history); $("#cloudStatus").textContent = `Saved to ${destination}`; }
   catch (error) { $("#cloudStatus").textContent = `Not saved: ${error.message}`; throw error; }
 }
 
@@ -482,6 +487,7 @@ function setChatBusy(busy) {
 
 async function pollChatJob(jobId, pending) {
   state.jobId = jobId; $("#cancelRequest").disabled = false;
+  if (state.progressTransport === "poll") return pollHostedJob(jobId, pending);
   const response = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/events`, { signal: AbortSignal.timeout(15 * 60_000) });
   if (!response.ok) { const data = await response.json(); throw new Error(data.error || "Cannot connect to request progress."); }
   const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -507,6 +513,26 @@ async function pollChatJob(jobId, pending) {
     }
     throw new Error("Progress connection closed. Reload to reconnect to the same request; no duplicate request was submitted.");
   } finally { await reader.cancel(); }
+}
+
+async function pollHostedJob(jobId, pending) {
+  const deadline = Date.now() + 15 * 60_000;
+  while (Date.now() < deadline) {
+    const response = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) { const data = await response.json(); throw new Error(data.error || "Cannot read request progress."); }
+    const text = await response.text();
+    if (text.length > 4_000_000) throw new Error("Request result exceeds the client size limit.");
+    const job = JSON.parse(text);
+    if (["failed", "canceled", "complete"].includes(job.status)) {
+      sessionStorage.removeItem("jankbot_job"); state.jobId = null;
+      if (job.status === "complete") { completeChat(pending, job.result); return; }
+      throw new Error(job.status === "canceled" ? "Request canceled. No changes were applied." : job.error.message);
+    }
+    const stage = job.status === "queued" ? `Queued, position ${job.position}` : job.stage;
+    pending.querySelector(".bubble").textContent = stage; $("#requestStatus").textContent = stage;
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  throw new Error("Request progress timed out. Reload to reconnect; no duplicate request was submitted.");
 }
 
 async function sendChat({ message = input.value.trim(), anchorName, intent, displayMessage = message, fresh = false, format = $("#format").value, maxPrice = Number($("#maxPrice").value) } = {}) {
@@ -735,7 +761,10 @@ $("#searchHistory").addEventListener("click", event => {
 });
 $("#refreshWorkspace").addEventListener("click", async () => {
   if (state.busy) return;
-  try { state.history = await JankBotStorage.loadHistory(); renderHistory(); renderSearches(); $("#cloudStatus").textContent = "Account data refreshed"; }
+  try {
+    state.history = await JankBotStorage.loadHistory(); renderHistory(); renderSearches(); $("#cloudStatus").textContent = JankBotStorage.mode === "browser" ? "Browser saves refreshed" : "Account data refreshed";
+    initializeBrowserImport();
+  }
   catch (error) { $("#cloudStatus").textContent = error.message; }
 });
 $("#saveWorkspace").addEventListener("click", () => {
@@ -748,7 +777,7 @@ $("#syncButton").addEventListener("click", async () => {
   button.disabled = true;
   button.querySelector("span:last-child").textContent = "Refreshing...";
   try {
-    const response = await fetch("/api/sync", { method: "POST" });
+    const response = await apiFetch("/api/sync", { method: "POST" });
     renderHealth({ cache: await response.json(), ollamaModel: $("#modelName").textContent });
   } finally {
     button.disabled = false;
@@ -762,14 +791,14 @@ $("#pullModelButton").addEventListener("click", async () => {
   button.querySelector("span:last-child").textContent = "Pulling model...";
   addMessage("assistant", `<p class="loading">Pulling the configured Ollama model. This can take several minutes for a first install.</p>`);
   try {
-    const response = await fetch("/api/ollama/pull", {
+    const response = await apiFetch("/api/ollama/pull", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({})
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Model pull failed");
-    renderHealth({ cache: (await (await fetch("/api/health")).json()).cache, ollama: payload.status });
+    renderHealth({ cache: (await (await apiFetch("/api/health")).json()).cache, ollama: payload.status });
     addMessage("assistant", `<p>Ollama model ready: ${escapeHtml(payload.pulled)}.</p>`);
   } catch (error) {
     addMessage("assistant", `<p>${escapeHtml(error.message)}</p>`);
@@ -863,7 +892,8 @@ async function initialize() {
   const health = loadHealth();
   try {
     state.history = await JankBotStorage.loadHistory();
-    renderHistory(); renderSearches(); $("#cloudStatus").textContent = "Account data loaded";
+    renderHistory(); renderSearches(); $("#cloudStatus").textContent = JankBotStorage.mode === "browser" ? "Saved in this browser" : "Account data loaded";
+    initializeBrowserImport();
     if (state.history.length) {
       setActivePayload(await refreshSaved(state.history[0].payload), { addToHistory: false });
       showCommanderPicker({ focus: false });
@@ -880,6 +910,12 @@ async function initialize() {
   }
 }
 
+function initializeBrowserImport() {
+  ManaScribeBrowserImport.initialize({ onImported(history) {
+    state.history = history; renderHistory(); renderSearches(); $("#cloudStatus").textContent = "Browser saves imported to your account";
+  } });
+}
+
 const libraryViewport = window.matchMedia("(min-width: 1000px)");
 $("#libraryDrawer").open = libraryViewport.matches;
 libraryViewport.addEventListener("change", event => { $("#libraryDrawer").open = event.matches; });
@@ -893,7 +929,21 @@ async function refreshSaved(payload) {
     const saved = await response.json(); if (!response.ok) throw new Error(saved.error || "Could not load your saved build."); return saved;
   }
   const saved = structuredClone(payload);
-  if (saved.result.kind === "single_card") return saved;
+  if (saved.result.kind === "single_card") {
+    if (JankBotStorage.mode !== "browser") return saved;
+    const items = [saved.result.recommendation, ...saved.result.alternatives];
+    if (items.length > 6) throw new Error("The saved recommendation exceeds its card limit.");
+    for (const item of [{ card: saved.anchor }, ...items]) {
+      const response = await apiFetch(`/api/card?format=${encodeURIComponent(saved.format)}&name=${encodeURIComponent(item.card.name)}`);
+      const card = await response.json();
+      if (!response.ok || card.name !== item.card.name) throw new Error("A saved card is no longer available or legal in this format.");
+      if (item === items[0] || items.includes(item)) { item.card = card; item.reasons = []; }
+      else saved.anchor = card;
+    }
+    saved.response = { text: "Saved cards refreshed against the current catalog. Review their current prices; synergy rankings have not been rerun." };
+    saved.model = { used: false };
+    return saved;
+  }
   $("#format").value = saved.format || "commander";
   const constraints = saved.constraints || saved.result.constraints || getConstraints();
   const commanders = (saved.result.commanders || [saved.anchor]).map(card => card.name);

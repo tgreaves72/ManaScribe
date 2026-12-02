@@ -2,14 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta id="appBase" name="application-base" content="/">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Build budget Commander decks and discover Magic The Gathering card synergies with Mana Scribe.">
     <title>Mana Scribe</title>
-    <link rel="stylesheet" href="/styles.css?v=format-selection-1">
+    <link rel="stylesheet" href="styles.css?v=domain-1">
   </head>
-  <body>
+  <body data-auth-provider="auth-provider.js?v=accounts-1">
     <header class="masthead">
-      <img class="masthead-art" src="/art-command-tower.jpg" alt="Command Tower artwork by Josu Solano" width="626" height="457">
+      <img class="masthead-art" src="art-command-tower.jpg" alt="Command Tower artwork by Josu Solano" width="626" height="457">
       <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon icon-layers"></span></span><div><h1>Mana Scribe</h1><p>Magic The Gathering deck workshop</p></div></div>
       <div class="masthead-controls"><button id="demoSignOut" class="icon-button sign-out-button" type="button" aria-label="Sign out" title="Sign out of Mana Scribe" hidden><span class="icon icon-log-out" aria-hidden="true"></span><span>Sign out</span></button></div>
     </header>
@@ -35,6 +36,7 @@
         <section>
           <h2>Saved builds</h2>
           <div class="cloud-controls"><button type="button" id="refreshWorkspace" title="Refresh account data">Refresh</button><button type="button" id="saveWorkspace" title="Save current build to your account">Save build</button></div>
+          <button type="button" id="browserImportButton" class="browser-import-button" hidden><span class="icon icon-upload" aria-hidden="true"></span>Import browser saves</button>
           <p id="cloudStatus" class="cloud-status" role="status">Connecting to your account...</p>
           <div class="history" id="history"></div>
         </section>
@@ -56,12 +58,12 @@
               <dd id="modelName">...</dd>
             </div>
             <div>
-              <dt>Ollama</dt>
+              <dt>AI service</dt>
               <dd id="ollamaStatus">...</dd>
             </div>
           </dl>
         </section>
-        <a class="art-credit" href="/credits.txt" target="_blank" rel="noopener noreferrer">Card art &amp; credits</a>
+        <a class="art-credit" href="credits.txt" target="_blank" rel="noopener noreferrer">Card art &amp; credits</a>
         </div>
         </details>
       </aside>
@@ -103,9 +105,9 @@
             <div class="commander-search"><label class="sr-only" id="commanderSearchLabel" for="commanderSearch">Search legal Commanders</label><input id="commanderSearch" type="search" placeholder="Search legal Commanders" maxlength="160" autocomplete="off" aria-autocomplete="list" aria-controls="commanderSuggestions" aria-describedby="anchorError"><div id="commanderSuggestions" class="commander-suggestions" aria-label="Eligible card suggestions"></div><p id="anchorError" role="status" aria-live="polite"></p></div>
             <h3 class="sr-only">Commander examples</h3>
             <div class="commander-gallery" id="commanderExamples">
-              <button type="button" class="commander-choice" data-commander="Teysa Karlov" aria-label="Choose Teysa Karlov"><img src="/card-teysa.jpg" alt="" width="488" height="680"><span>Teysa Karlov</span><small>Death &amp; sacrifice</small></button>
-              <button type="button" class="commander-choice" data-commander="Yarok, the Desecrated" aria-label="Choose Yarok, the Desecrated"><img src="/card-yarok.jpg" alt="" width="488" height="680"><span>Yarok</span><small>Enter-the-battlefield value</small></button>
-              <button type="button" class="commander-choice" data-commander="Niv-Mizzet, Parun" aria-label="Choose Niv-Mizzet, Parun"><img src="/card-niv.jpg" alt="" width="488" height="680"><span>Niv-Mizzet</span><small>Draw &amp; spells</small></button>
+              <button type="button" class="commander-choice" data-commander="Teysa Karlov" aria-label="Choose Teysa Karlov"><img src="card-teysa.jpg" alt="" width="488" height="680"><span>Teysa Karlov</span><small>Death &amp; sacrifice</small></button>
+              <button type="button" class="commander-choice" data-commander="Yarok, the Desecrated" aria-label="Choose Yarok, the Desecrated"><img src="card-yarok.jpg" alt="" width="488" height="680"><span>Yarok</span><small>Enter-the-battlefield value</small></button>
+              <button type="button" class="commander-choice" data-commander="Niv-Mizzet, Parun" aria-label="Choose Niv-Mizzet, Parun"><img src="card-niv.jpg" alt="" width="488" height="680"><span>Niv-Mizzet</span><small>Draw &amp; spells</small></button>
             </div>
           </section>
         </div>
@@ -250,10 +252,21 @@
       </form>
     </dialog>
 
+    <dialog class="editor-dialog browser-import-dialog" id="browserImportDialog" aria-labelledby="browserImportTitle">
+      <div class="proposal-shell">
+        <header><h2 id="browserImportTitle">Import browser saves</h2><button type="button" id="closeBrowserImport" class="icon-button" aria-label="Close browser import" title="Close"><span class="icon icon-x" aria-hidden="true"></span></button></header>
+        <p id="browserImportAccount"></p>
+        <p class="import-notice">Only import items that belong to you. Existing account saves and browser originals will not be removed.</p>
+        <div id="browserImportItems" class="browser-import-items"></div>
+        <p id="browserImportSummary" role="status" aria-live="polite"></p>
+        <p id="browserImportError" class="invalid-text" role="alert"></p>
+        <footer><button type="button" id="reviewBrowserImport">Review selected items</button><button type="button" id="confirmBrowserImport" hidden>Confirm import</button></footer>
+      </div>
+    </dialog>
     <dialog class="access-dialog" id="demoAccess" aria-labelledby="demoAccessTitle">
       <div class="auth-scene">
         <div class="auth-content">
-          <a class="auth-brand" href="/" aria-label="Mana Scribe home"><span class="icon icon-book-open" aria-hidden="true"></span>Mana Scribe</a>
+          <a class="auth-brand" href="." aria-label="Mana Scribe home"><span class="icon icon-book-open" aria-hidden="true"></span>Mana Scribe</a>
           <h2 id="demoAccessTitle">Sign in</h2>
           <div class="auth-modes" aria-label="Account access"><button type="button" data-auth-mode="signin" aria-pressed="true">Sign in</button><button type="button" data-auth-mode="signup" aria-pressed="false">Create account</button></div>
           <button type="button" id="authGoogle" class="auth-google">Continue with Google</button>
@@ -269,23 +282,27 @@
           <p id="authNotice" class="auth-notice" role="status" aria-live="polite"></p>
           <p id="demoAccessError" class="invalid-text" role="alert"></p>
           <p class="auth-privacy">Your password is handled by Firebase Authentication. Mana Scribe never stores it.</p>
-          <a class="auth-credits" href="/credits.txt" target="_blank" rel="noopener noreferrer">Art &amp; credits</a>
+          <p class="auth-privacy" id="inferencePrivacy" hidden>Chat requests and selected card/deck context go to Google's free Gemini API and may be used to improve Google's products. Do not include personal or confidential information.</p>
+          <a class="auth-credits" href="credits.txt" target="_blank" rel="noopener noreferrer">Art &amp; credits</a>
         </div>
       </div>
     </dialog>
     <dialog class="access-dialog" id="signOutDialog" aria-labelledby="signOutTitle" aria-describedby="signOutDescription">
       <h2 id="signOutTitle">Sign out of Mana Scribe?</h2>
-      <p id="signOutDescription">You will need to sign in again to return. Your saved decks remain in this browser, separated by account.</p>
+      <p id="signOutDescription">You will need to sign in again to return. Your saved decks and searches remain in your account.</p>
       <p id="signOutError" class="invalid-text" role="alert"></p>
       <div class="sign-out-actions">
         <button id="cancelSignOut" type="button" autofocus>Cancel</button>
         <button id="confirmSignOut" type="button"><span class="icon icon-log-out" aria-hidden="true"></span>Sign out</button>
       </div>
     </dialog>
-    <script src="/access.js?v=accounts-1"></script>
-    <script src="/storage.js?v=accounts-1"></script>
-    <script src="/deck-io.js?v=workshop-11"></script>
-    <script src="/conversation.js?v=commander-12"></script>
-    <script src="/app.js?v=format-selection-3"></script>
+    <script src="paths.js?v=domain-1"></script>
+    <script src="access.js?v=domain-1"></script>
+    <script src="storage.js?v=domain-1"></script>
+    <script src="workspace-import.js?v=accounts-1"></script>
+    <script src="account-import.js?v=accounts-1"></script>
+    <script src="deck-io.js?v=workshop-11"></script>
+    <script src="conversation.js?v=commander-12"></script>
+    <script src="app.js?v=domain-1"></script>
   </body>
 </html>

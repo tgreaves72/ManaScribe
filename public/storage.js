@@ -2,7 +2,8 @@ const JankBotStorage = (() => {
   let versions = { history: null, searches: null }, searches = [], loaded = false, writes = Promise.resolve();
   async function request(url, options) {
     if (!JankBotAccess.accountId()) throw new Error("Sign in before accessing saved data.");
-    const response = await fetch(url, { ...options, cache: "no-store", signal: AbortSignal.timeout(15000) });
+    const response = await fetch(ManaScribePaths.api(url), { ...options,
+      headers: { ...options?.headers, "X-ManaScribe-Account": JankBotAccess.accountId() }, cache: "no-store", signal: AbortSignal.timeout(15000) });
     const data = await response.json();
     if (response.status === 401) { void JankBotAccess.lock("Sign in again to access your saved data."); throw new Error("Your session ended. No changes were saved."); }
     if (!response.ok) throw new Error(data.error || "Cloud storage could not complete the request.");
@@ -46,5 +47,20 @@ const JankBotStorage = (() => {
     const next = [{ id: crypto.randomUUID(), at: new Date().toISOString(), ...entry }, ...searches].slice(0, 20);
     await save("searches", next);
   }
-  return { loadHistory, saveHistory, addSearch, searches: () => structuredClone(searches) };
+  async function previewImport(entries) {
+    await writes;
+    if (!loaded) throw new Error("Refresh your account data before importing.");
+    return request("/api/workspace/import/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(entries) });
+  }
+  function commitImport(preview) {
+    const account = JankBotAccess.accountId(), captured = structuredClone({ history: preview.history, searches: preview.searches });
+    const task = writes.then(async () => {
+      if (!account || JankBotAccess.accountId() !== account) throw new Error("The signed-in account changed. Review the import again.");
+      const saved = await request("/api/workspace/import/commit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(captured) });
+      versions = { history: saved.history.version, searches: saved.searches.version }; searches = saved.searches.entries;
+      return saved.history.entries.map(unpack);
+    });
+    writes = task.catch(() => {}); return task;
+  }
+  return { mode: "accounts", loadHistory, saveHistory, addSearch, previewImport, commitImport, searches: () => structuredClone(searches) };
 })();

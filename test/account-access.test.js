@@ -114,4 +114,9 @@ test("production account routes retire invitations and reject cross-origin sessi
   assert.equal((await post(url, { idToken: "alice", uid: "bob" })).status, 400);
   const response = await post(url, { idToken: "alice" }); assert.equal(response.status, 200);
   assert.ok(!(await response.text()).includes("providerToken"));
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const logout = account => fetch(url + "/api/auth/logout", { method: "POST", headers: { Cookie: cookie, Origin: url, "Content-Type": "application/json", "X-ManaScribe-Account": account }, body: "{}" });
+  assert.equal((await logout(digest("bob"))).status, 401);
+  assert.equal((await (await fetch(url + "/api/session", { headers: { Cookie: cookie } })).json()).authenticated, true);
+  assert.equal((await logout(digest("alice"))).status, 200);
 });

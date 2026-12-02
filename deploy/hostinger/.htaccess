@@ -1,0 +1,5 @@
+Options -Indexes -MultiViews
+DirectoryIndex gateway.php
+RewriteEngine On
+RewriteRule ^ gateway.php [END]
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://cards.scryfall.io; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://mana-scribe-fa204.firebaseapp.com; frame-src https://mana-scribe-fa204.firebaseapp.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"

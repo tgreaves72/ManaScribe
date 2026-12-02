@@ -56,6 +56,42 @@ document with an `exists=false` precondition; later saves use its update time.
 Each save uses a single Firestore commit with the precondition in its JSON write,
 without timestamp conversion or an unconditional-write retry.
 
+## Browser Imports
+
+Every authenticated application request includes the account fingerprint shown
+in that tab. The server compares it with the verified session, including before
+logout. The gateway accepts only an exact 64-hex fingerprint, not arbitrary
+identity headers. A stale tab cannot silently read, save, import, or sign out a
+different account after another tab switches the shared cookie.
+
+After account data loads, **Import browser saves** appears when this origin has
+the previous `mana_scribe_public_workspace_v1` data. It never imports on login.
+The review names the destination email and shows selectable builds and searches;
+the user must confirm ownership, review the server's counts, then confirm import.
+Data on another origin (such as Tailscale) is not accessible to this website.
+
+The client reads at most four million characters, rejects prototype keys, deep
+structures and account IDs, and strips catalog/model output before submission.
+The server validates the compact records and current format legality. Invalid
+builds must be deselected or repaired. Content duplicates are skipped; identifier
+collisions get new IDs. Imports refuse capacity overflow instead of evicting
+existing items. Limits remain eight builds and twenty searches.
+
+The preview reads the destination account's two exact revisions. Confirmation
+commits both documents atomically with those full-precision preconditions. A
+conflicting window, unavailable service, changed account, or unconfirmed response
+requires a fresh review; no automatic retry occurs. The server derives both
+paths from the verified session. Browser originals never change, including after
+success, so uncertain network outcomes cannot destroy the source data. A repeated
+review deduplicates records already saved. Imports do not call Gemini or spend
+the inference allowance. Global storage/import rate limits bound account churn.
+
+For Hostinger, package only the four validated public web identifiers into
+`firebase-web.json`. The existing `mana-scribe-fa204` project is pinned. Add
+`tylergreaves.com` to Firebase Authentication's authorized domains for Google
+popup sign-in; keep Spark and the existing ownership rules. The Gemini key and
+gateway secret remain private, and no Firebase administrator credential is used.
+
 ## Protection
 
 Firebase token verification checks RS256 signatures, issuer, audience, expiry,
@@ -102,6 +138,15 @@ The cloud initialization fix passed 112 application tests. The Firebase emulator
 check also exercises the actual cloud adapter through first reads, deck/search
 saves, separate-session reloads, stale-write conflicts and cross-account denials.
 The emulator ownership check passes without changes to `firestore.rules`.
+The account-restoration suite passes 160 tests. A new isolated emulator run also
+confirmed atomic imports, duplicate detection and all-or-nothing stale-version
+rejection with those same ownership rules. Live hosted account testing remains
+separate from these checks.
+The account-enabled Hostinger release is deployed. Its current
+`node scripts/smoke-cloud-accounts.js` check verifies the configured Firebase
+project, versioned assets, restrictive security policy and anonymous denial.
+That check creates no accounts and consumes no inference allowance; a verified
+user login and account import remain separate follow-up checks.
 The live smoke check confirms configured account access,
 anonymous API denial and retired invitation exchange. The live email check
 (`node scripts/check-live-auth.js`) created a temporary synthetic account,

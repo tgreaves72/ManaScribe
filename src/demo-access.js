@@ -9,7 +9,7 @@ function equalHash(value, expected) {
 }
 
 class DemoAccess {
-  constructor({ config, usagePath, now = Date.now }) {
+  constructor({ config, usagePath, now = Date.now, requireExisting = false }) {
     if (config.version !== 1 || !Array.isArray(config.invites) || !config.invites.length
         || config.invites.length > 64 || !/^[a-f0-9]{64}$/.test(config.hostProbeHash)) {
       throw new Error("Invalid employer access configuration.");
@@ -25,6 +25,7 @@ class DemoAccess {
     this.config = config;
     this.usagePath = usagePath;
     this.now = now;
+    this.requireExisting = requireExisting;
     this.sessions = new Map();
     this.loginLimits = new RateLimiter();
     this.usage = {};
@@ -33,7 +34,7 @@ class DemoAccess {
 
   async initialize() {
     try { this.usage = JSON.parse(await fs.readFile(this.usagePath, "utf8")); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
+    catch (error) { if (error.code !== "ENOENT" || this.requireExisting) throw error; }
     if (!this.usage || typeof this.usage !== "object" || Array.isArray(this.usage)) throw new Error("Invalid demo usage ledger.");
     for (const [key, entry] of Object.entries(this.usage)) {
       if (key !== "global" && !this.config.invites.some(invite => invite.id === key)) throw new Error("Unknown usage ledger entry.");

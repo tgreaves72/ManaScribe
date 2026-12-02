@@ -48,5 +48,6 @@ test("the entry screen removes redundant labels without removing functional cont
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
   for (const label of ["Drafting table", "THE COMMAND ZONE", "<h2>Deck workshop</h2>", "A legend. A plan. Ninety-nine cards.", "On the table"]) assert.ok(!html.includes(label), label);
   for (const id of ["workshopTitle", "format", "maxPrice", "commanderSearch", "commanderSuggestions", "messageInput", "deckEditor", "exportButton"]) assert.ok(html.includes(`id="${id}"`), id);
-  assert.ok(html.indexOf('src="/conversation.js') < html.indexOf('src="/app.js'));
+  assert.ok(html.indexOf('src="conversation.js') < html.indexOf('src="app.js'));
+  assert.ok(html.indexOf('src="paths.js') < html.indexOf('src="access.js'));
 });

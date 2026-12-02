@@ -174,7 +174,7 @@ class ChatJobs {
           job.status = job.controller.signal.aborted ? "canceled" : "failed";
           delete job.result;
           job.error = { status: error.status || 503, message: error.status ? error.message
-            : error.name === "OllamaError" ? "The AI request could not be completed. No result was saved. Try again shortly."
+            : ["OllamaError", "GeminiError"].includes(error.name) ? "The AI request could not be completed. No result was saved. Try again shortly."
             : "A required service failed. The host can inspect its logs for details." };
           console.error(JSON.stringify({ event: "chat_failed", jobId: job.id, error: error.message }));
         } finally {

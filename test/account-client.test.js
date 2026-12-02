@@ -4,6 +4,7 @@ const vm = require("node:vm");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { createPaths } = require("../public/paths");
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function client({ verified = true, existing = false, unavailable = false } = {}) {
@@ -23,10 +24,10 @@ async function client({ verified = true, existing = false, unavailable = false }
     reset: async email => { providerCalls.push(["reset", email]); }, verifiedUser: async () => account };
   let reloads = 0;
   const location = { hash: "#demo=retired", pathname: "/", search: "", reload() { reloads++; } };
-  const context = vm.createContext({ document: { querySelector: node, body: { classList: { add: key => classes.add(key), remove: key => classes.delete(key) } },
+  const context = vm.createContext({ document: { querySelector: node, body: { dataset: { authProvider: "auth-provider.js?v=test" }, classList: { add: key => classes.add(key), remove: key => classes.delete(key) } },
     head: { append: script => queueMicrotask(() => script.onload()) }, createElement: () => ({}) }, location,
     history: { replaceState() { location.hash = ""; } }, sessionStorage: { removeItem() {}, setItem() { throw Error("Provider tokens must not be persisted"); } },
-    AbortSignal, Date, setTimeout: () => 1, clearTimeout() {}, ManaScribeIdentity: { createProvider: () => provider },
+    AbortSignal, Date, setTimeout: () => 1, clearTimeout() {}, ManaScribeIdentity: { createProvider: () => provider }, ManaScribePaths: createPaths("/"),
     fetch: async (url, options) => {
       calls.push({ url, options });
       let payload = url === "/api/session" ? { enabled: true, authenticated: existing, user: existing ? { id: "a".repeat(64), email: "fixture@example.invalid" } : null }
@@ -86,7 +87,7 @@ test("cloud storage persists account-owned builds and searches across separate b
   function browser(uid) {
     const workspace = accounts.get(uid) || { history: { entries: [], version: null }, searches: { entries: [], version: null } }; accounts.set(uid, workspace);
     let serial = 0;
-    const context = vm.createContext({ JankBotAccess: { accountId: () => uid, lock() {} }, crypto: { randomUUID }, structuredClone, AbortSignal, Date,
+    const context = vm.createContext({ JankBotAccess: { accountId: () => uid, lock() {} }, ManaScribePaths: createPaths("/"), crypto: { randomUUID }, structuredClone, AbortSignal, Date,
       fetch: async (url, options) => {
         if (!options?.method) return { ok: true, json: async () => structuredClone(workspace) };
         const kind = url.split("/").at(-1), body = JSON.parse(options.body);

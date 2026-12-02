@@ -1,12 +1,12 @@
 {
   "name": "mana-scribe",
   "version": "1.0.0",
-  "description": "Format-aware MTG recommendations and Commander deck building with Scryfall, local Ollama, and account-owned cloud saves.",
+  "description": "Format-aware MTG recommendations and Commander deck building with Scryfall, grounded AI, and account-owned Firebase saves.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tgreaves72/ManaScribe.git"
   },
-  "homepage": "https://github.com/tgreaves72/ManaScribe#readme",
+  "homepage": "https://tylergreaves.com/manascribe/",
   "bugs": {
     "url": "https://github.com/tgreaves72/ManaScribe/issues"
   },
@@ -14,6 +14,8 @@
   "scripts": {
     "build:auth": "node scripts/build-auth.js",
     "start": "node server.js",
+    "start:cloud": "node scripts/start-cloud.js",
+    "data:cloud": "node scripts/refresh-cloud-data.js",
     "dev": "node server.js",
     "setup": "node scripts/prepare-host.js",
     "start:public": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-public.ps1",
@@ -47,13 +49,13 @@
   },
   "dependencies": {
     "fuse.js": "7.1.0",
-    "jose": "6.2.18"
+    "jose": "6.2.18",
+    "stream-json": "3.7.0"
   },
   "devDependencies": {
     "@firebase/app": "0.16.7",
     "@firebase/auth": "1.13.11",
     "esbuild": "0.28.2",
-    "lucide-static": "0.468.0",
-    "stream-json": "3.7.0"
+    "lucide-static": "0.468.0"
   }
 }

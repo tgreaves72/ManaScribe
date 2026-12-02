@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const { CloudWorkspace, historyEntries, searches } = require("../src/cloud-workspace");
 const { once } = require("node:events");
 const { createApp } = require("../server");
+const { digest } = require("../src/demo-access");
 
 const entry = () => ({ id: randomUUID(), title: "Teysa Karlov deck", format: "commander", kind: "commander_deck", anchor: "Teysa Karlov", cards: ["Teysa Karlov", "Swamp"], commanders: ["Teysa Karlov"], constraints: { maxPrice: 10 } });
 function service() {
@@ -28,7 +29,7 @@ function service() {
   };
   return { cloud: new CloudWorkspace({ projectId: "test-mana-scribe", fetchImpl }), docs, calls };
 }
-const session = uid => ({ uid, id: uid, providerToken: `token-${uid}` });
+const session = uid => ({ uid, id: digest(uid), providerToken: `token-${uid}` });
 
 test("cloud decks and searches follow the verified account across browsers, never browser IDs", async () => {
   const { cloud, calls } = service();
@@ -135,11 +136,13 @@ test("workspace API derives ownership exclusively from its authenticated session
   t.after(() => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); }));
   const url = `http://127.0.0.1:${app.server.address().port}`;
   assert.equal((await fetch(url + "/api/workspace")).status, 401);
-  const post = (cookie, body) => fetch(url + "/api/workspace/history", { method: "POST", headers: { Cookie: cookie, Origin: url, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const post = (cookie, body) => fetch(url + "/api/workspace/history", { method: "POST", headers: { Cookie: cookie, Origin: url, "X-ManaScribe-Account": digest(cookie), "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const saved = entry();
   assert.equal((await post("alice", { version: null, entries: [saved] })).status, 200);
   assert.equal((await post("alice", { version: null, entries: [], uid: "bob" })).status, 400);
-  const other = await (await fetch(url + "/api/workspace?uid=alice", { headers: { Cookie: "bob" } })).json();
+  const other = await (await fetch(url + "/api/workspace?uid=alice", { headers: { Cookie: "bob", "X-ManaScribe-Account": digest("bob") } })).json();
   assert.deepEqual(other.history.entries, []);
-  assert.equal((await fetch(url + "/api/workspace/build?id=" + saved.id, { headers: { Cookie: "bob" } })).status, 404);
+  assert.equal((await fetch(url + "/api/workspace/build?id=" + saved.id, { headers: { Cookie: "bob", "X-ManaScribe-Account": digest("bob") } })).status, 404);
+  assert.equal((await fetch(url + "/api/workspace", { headers: { Cookie: "bob", "X-ManaScribe-Account": digest("alice") } })).status, 401);
+  assert.equal((await fetch(url + "/api/workspace", { headers: { Cookie: "alice" } })).status, 401);
 });

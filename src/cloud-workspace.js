@@ -1,5 +1,7 @@
 const { HttpError } = require("./hosting");
 const { constraintsInput } = require("./constraints");
+const { randomUUID } = require("node:crypto");
+const { merge } = require("../public/workspace-import");
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const FORMATS = new Set(["commander", "modern", "standard", "pioneer", "pauper"]);
 function text(value, max, label) {
@@ -88,6 +90,30 @@ class CloudWorkspace {
     const savedVersion = data?.writeResults?.[0]?.updateTime;
     if (data?.writeResults?.length !== 1 || !Number.isFinite(Date.parse(savedVersion))) throw new HttpError(503, "Cloud storage did not confirm the save.");
     return { entries: checked, version: savedVersion };
+  }
+  async previewImport(session, incoming) {
+    const history = historyEntries(incoming.history), search = searches(incoming.searches);
+    const current = { history: await this.read(session, "history"), searches: await this.read(session, "searches") };
+    try {
+      const builds = merge(current.history.entries, history, "history", randomUUID);
+      const recent = merge(current.searches.entries, search, "searches", randomUUID);
+      return { history: { entries: builds.entries, version: current.history.version }, searches: { entries: recent.entries, version: current.searches.version },
+        added: { history: builds.added, searches: recent.added }, duplicates: { history: builds.duplicates, searches: recent.duplicates } };
+    } catch (error) { throw new HttpError(400, error.message); }
+  }
+  async commitImport(session, preview) {
+    const checked = { history: historyEntries(preview.history?.entries), searches: searches(preview.searches?.entries) };
+    const writes = ["history", "searches"].map(kind => {
+      const content = JSON.stringify(checked[kind]), version = preview[kind].version;
+      if (Buffer.byteLength(content) > 120_000 || version !== null && (typeof version !== "string" || !Number.isFinite(Date.parse(version)))) throw new HttpError(400, "Invalid import size or revision.");
+      return { update: { name: new URL(this.path(session, kind)).pathname.slice("/v1/".length),
+        fields: { schemaVersion: { integerValue: "1" }, content: { stringValue: content } } },
+        currentDocument: version === null ? { exists: false } : { updateTime: version } };
+    });
+    const data = await this.request(`https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents:commit`, session,
+      { method: "POST", body: JSON.stringify({ writes }) });
+    if (data?.writeResults?.length !== 2 || data.writeResults.some(item => !Number.isFinite(Date.parse(item.updateTime)))) throw new HttpError(503, "Cloud storage did not confirm the import. Refresh your account before trying again. Browser originals remain unchanged.");
+    return Object.fromEntries(["history", "searches"].map((kind, index) => [kind, { entries: checked[kind], version: data.writeResults[index].updateTime }]));
   }
 }
 module.exports = { CloudWorkspace, historyEntries, searches };

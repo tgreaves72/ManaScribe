@@ -13,7 +13,7 @@ const { HttpError, securityHeaders, checkOrigin, VisitorSessions, RateLimiter, C
 const { DemoAccess } = require("./src/demo-access");
 const { AccountAccess } = require("./src/account-access");
 const { FirebaseIdentity } = require("./src/firebase-identity");
-const { CloudWorkspace } = require("./src/cloud-workspace");
+const { CloudWorkspace, historyEntries } = require("./src/cloud-workspace");
 const { directRequest, normalizeName } = require("./src/card-names");
 
 const FORMATS = new Set(["commander", "modern", "standard", "pioneer", "pauper"]);
@@ -58,6 +58,11 @@ function textInput(value, field, max = 160) {
     throw new HttpError(400, `${field} must contain 1 to ${max} characters.`);
   }
   return value.trim();
+}
+
+function requireAccountBinding(req, session) {
+  const expected = req.headers["x-manascribe-account"];
+  if (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected) || expected !== session?.id) throw new HttpError(401, "The signed-in account changed. Sign in again before accessing this workspace.");
 }
 
 function formatInput(value = "commander") {
@@ -141,12 +146,12 @@ async function validateDeckPayload(body, store) {
   return { kind: format === "commander" ? "commander_deck" : "constructed_deck", format, commander, commanders, cards: items, mainboard: items.slice(commanders.length), validation, constraints, ...stats, comboAnalysis, combos: comboAnalysis.matches };
 }
 
-async function serveStatic(req, res, pathname) {
+async function serveStatic(req, res, pathname, basePath = "", provider = "ollama", publicAccess = false) {
   if (!["GET", "HEAD"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
   const target = path.resolve(PUBLIC_DIR, `.${pathname === "/" ? "/index.html" : pathname}`);
   const relative = path.relative(PUBLIC_DIR, target);
   if (relative.startsWith("..") || path.isAbsolute(relative) || relative.includes(":")) throw new HttpError(403, "Forbidden.");
-  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "auth-provider.js", "deck-io.js", "conversation.js", "credits.txt",
+  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "guest-access.js", "guest-storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "paths.js", "credits.txt",
     "art-command-tower.jpg", "card-teysa.jpg", "card-yarok.jpg", "card-niv.jpg",
     ...["send", "log-out", "download", "pencil-line", "plus", "x", "trash-2", "check", "layers", "book-open", "undo-2", "redo-2", "upload"].map(name => `icon-${name}.svg`)]);
   if (!allowed.has(relative)) throw new HttpError(404, "Not found.");
@@ -154,15 +159,30 @@ async function serveStatic(req, res, pathname) {
   try { stat = await fs.stat(target); } catch { throw new HttpError(404, "Not found."); }
   if (!stat.isFile()) throw new HttpError(404, "Not found.");
   if (await fs.realpath(target) !== target) throw new HttpError(403, "Linked assets are not served.");
+  if (relative === "index.html") {
+    const source = await fs.readFile(target, "utf8");
+    const marker = '<meta id="appBase" name="application-base" content="/">';
+    if (!source.includes(marker)) throw new Error("The application base element is missing.");
+    let html = source.replace(marker, `<meta id="appBase" name="application-base" content="${basePath}/">`);
+    if (provider === "gemini") html = html.replace('id="inferencePrivacy" hidden', 'id="inferencePrivacy"');
+    if (publicAccess) html = html.replace('src="access.js?v=domain-1"', 'src="guest-access.js?v=public-1"').replace('src="storage.js?v=domain-1"', 'src="guest-storage.js?v=public-1"');
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": Buffer.byteLength(html), "Cache-Control": "no-cache" });
+    return res.end(req.method === "HEAD" ? undefined : html);
+  }
   const type = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain" }[path.extname(target)] || "application/octet-stream";
-  res.writeHead(200, { "Content-Type": `${type}; charset=utf-8`, "Content-Length": stat.size, "Cache-Control": pathname.endsWith(".html") || pathname === "/" ? "no-cache" : "public, max-age=300" });
+  const revalidate = [".html", ".js", ".css"].includes(path.extname(target));
+  res.writeHead(200, { "Content-Type": `${type}; charset=utf-8`, "Content-Length": stat.size, "Cache-Control": revalidate ? "no-cache" : "public, max-age=300" });
   if (req.method === "HEAD") return res.end();
   createReadStream(target).on("error", () => res.destroy()).pipe(res);
 }
 
-function createApp({ store, ollama, demo = null, cloudWorkspace = null, production = process.env.NODE_ENV === "production", publicOrigin = process.env.PUBLIC_ORIGIN || "", sessionSecret = process.env.SESSION_SECRET } = {}) {
+function createApp({ store, ollama, demo = null, cloudWorkspace = null, production = process.env.NODE_ENV === "production", publicOrigin = process.env.PUBLIC_ORIGIN || "", sessionSecret = process.env.SESSION_SECRET, basePath = process.env.APP_BASE_PATH || "", progressTransport = "events", gatewaySecret = null } = {}) {
+  if (basePath !== "" && !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(basePath)) throw new Error("Invalid application mount path.");
+  if (!["events", "poll"].includes(progressTransport)) throw new Error("Invalid progress transport.");
+  if (gatewaySecret !== null && (!production || typeof gatewaySecret !== "string" || !/^[a-f0-9]{64}$/.test(gatewaySecret) || !demo || !publicOrigin.startsWith("https://"))) throw new Error("Invalid private gateway configuration.");
   const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
-  const profile = loadProfile(), model = profile.model;
+  const profile = ollama?.provider === "gemini" ? null : loadProfile();
+  const model = ollama?.provider === "gemini" ? ollama.model : profile.model;
   store ||= new CardStore({ dataDir, snapshotOnly: true, scryfall: new ScryfallClient({ appName: "ManaScribe/1.0", contact: process.env.SCRYFALL_CONTACT || "Mana Scribe self-hosted" }) });
   ollama ||= new OllamaClient({ baseUrl: process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434", ...profile, demo: Boolean(demo) });
   if (publicOrigin) publicOrigin = new URL(publicOrigin).origin;
@@ -227,7 +247,7 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
     const response = await ollama.explain({ message: body.message, anchor, result, intent: intent === "recommend_card" ? intent : "build_deck", signal });
     return { kind: proposal ? "proposal" : result.kind === "analysis" ? "analysis" : "result", baseRevision: workspace?.revision,
       constraints, intent, format, anchor, result, response, resolution: { status: resolution.status, query: resolution.query, name: anchor.name },
-      timing: { parser: parsed.source || "ollama", totalMs: Math.round(performance.now() - started) }, dataFreshness: await store.metadata(), model: { name: model, used: true } };
+      timing: { parser: parsed.source || ollama.provider || "ollama", totalMs: Math.round(performance.now() - started) }, dataFreshness: await store.metadata(), model: { name: model, provider: ollama.provider || "ollama", used: true } };
   }
 
   async function handleApi(req, res, url) {
@@ -236,8 +256,10 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       if (demo && !req.headers.origin) throw new HttpError(403, "A same-origin request is required.");
     }
     if (url.pathname === "/api/session" && req.method === "GET") {
+      if (demo?.mode === "public") return sendJson(res, 200, demo.view(await demo.ensure(req, res)));
       return sendJson(res, 200, demo ? demo.view(await demo.session(req)) : { enabled: false, authenticated: true });
     }
+    if (demo?.mode === "public" && (url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/api/demo/") || url.pathname.startsWith("/api/workspace"))) throw new HttpError(404, "Not found.");
     if (url.pathname === "/api/auth/config" && req.method === "GET" && demo?.mode === "accounts") {
       if (!demo.publicConfig) throw new HttpError(503, "Account sign-in setup is in progress. Please return later.");
       return sendJson(res, 200, demo.publicConfig);
@@ -248,6 +270,7 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       return sendJson(res, 200, demo.view(await demo.exchange(req, res, body.idToken)));
     }
     if (url.pathname === "/api/auth/logout" && req.method === "POST" && demo?.mode === "accounts") {
+      requireAccountBinding(req, await demo.require(req));
       await readBody(req, 1024); demo.logout(req, res);
       return sendJson(res, 200, demo.view(null));
     }
@@ -267,12 +290,15 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
     if (production && ["/api/sync", "/api/ollama/pull", "/api/ollama/status"].includes(url.pathname)) throw new HttpError(404, "Not found.");
     const hostProbe = demo?.isHost(req) && ["/api/health", "/api/ready"].includes(url.pathname);
     const demoSession = demo && !hostProbe ? await demo.require(req) : null;
+    if (demo?.mode === "accounts" && !hostProbe) requireAccountBinding(req, demoSession);
     const owner = demo ? demoSession?.id : sessions.get(req, res);
     const polling = url.pathname.startsWith("/api/jobs/");
     limits.check(`${owner}:${polling ? "poll" : "api"}`, { limit: polling ? 300 : 120 });
     if (url.pathname.startsWith("/api/workspace")) {
       if (demo?.mode !== "accounts" || !cloudWorkspace) throw new HttpError(503, "Account storage is not configured.");
       limits.check(`${owner}:workspace`, { limit: 30 });
+      limits.check("shared:workspace:minute", { limit: 60 });
+      limits.check("shared:workspace:hour", { limit: 300, windowMs: 3600_000 });
       if (url.pathname === "/api/workspace" && req.method === "GET") {
         return sendJson(res, 200, { history: await cloudWorkspace.read(demoSession, "history"), searches: await cloudWorkspace.read(demoSession, "searches") });
       }
@@ -281,6 +307,30 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
         if (Object.keys(body).some(key => !["version", "entries"].includes(key)) || !Object.hasOwn(body, "version")) throw new HttpError(400, "Supply only workspace entries and revision.");
         const kind = url.pathname.endsWith("/history") ? "history" : "searches";
         return sendJson(res, 200, await cloudWorkspace.write(demoSession, kind, body.entries, body.version));
+      }
+      if (["/api/workspace/import/preview", "/api/workspace/import/commit"].includes(url.pathname) && req.method === "POST") {
+        limits.check(`${owner}:import`, { limit: 4 });
+        limits.check("shared:import", { limit: 12 });
+        const body = await readBody(req, 160_000);
+        if (Object.keys(body).sort().join() !== "history,searches") throw new HttpError(400, "Supply only builds and searches for import.");
+        const previewing = url.pathname.endsWith("/preview");
+        if (!previewing && [body.history, body.searches].some(item => !item || Object.keys(item).sort().join() !== "entries,version")) throw new HttpError(400, "Supply exact import entries and revisions.");
+        const entries = historyEntries(previewing ? body.history : body.history.entries);
+        for (const entry of entries) {
+          const anchor = await exactCard(store, entry.anchor);
+          requireSelection(anchor, { format: entry.format, commanderOnly: entry.kind === "commander_deck" });
+          if (entry.kind === "single_card") {
+            for (const name of entry.cards) {
+              const card = await exactCard(store, name);
+              requireSelection(card, { format: entry.format, commanderOnly: false });
+              if (entry.format === "commander" && (card.color_identity || []).some(color => !(anchor.color_identity || []).includes(color))) throw new HttpError(422, `${entry.title}: ${name} is outside the anchor's color identity.`);
+            }
+          } else {
+            const result = await validateDeckPayload({ format: entry.format, cards: entry.cards, commander: entry.commanders[0], commanders: entry.commanders, constraints: entry.constraints }, store);
+            if (!result.validation.ok) throw new HttpError(422, `${entry.title}: ${result.validation.errors[0]} Edit or deselect this browser build before importing.`);
+          }
+        }
+        return sendJson(res, 200, previewing ? await cloudWorkspace.previewImport(demoSession, body) : await cloudWorkspace.commitImport(demoSession, body));
       }
       if (url.pathname === "/api/workspace/build" && req.method === "GET") {
         const id = textInput(url.searchParams.get("id"), "Build identifier", 36);
@@ -305,10 +355,14 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       throw new HttpError(404, "Not found.");
     }
     if (url.pathname === "/api/health" && req.method === "GET") {
+      if (ollama.provider === "gemini") await store.ensureReady();
       const status = await ollama.status();
-      return sendJson(res, 200, { ok: true, ollamaModel: model, ollama: { reachable: status.reachable, requestedModel: model, modelAvailable: status.modelAvailable }, cache: await store.metadata(), capabilities: { maintenance: !production && !store.snapshotOnly, asyncChat: true, employerDemo: Boolean(demo), accountAccess: demo?.mode === "accounts", accountConfigured: Boolean(demo?.publicConfig), oneClickDemo: Boolean(demo?.config?.invites.some(invite => invite.kind === "link" && demo.invite(invite.id))) }, deployment: { publicOrigin, accessRequired: Boolean(demo) } });
+      const modelStatus = { reachable: status.reachable, requestedModel: model, modelAvailable: status.modelAvailable };
+      return sendJson(res, 200, { ok: true, model: { provider: ollama.provider || "ollama", ...modelStatus },
+        ...(ollama.provider === "gemini" ? {} : { ollamaModel: model, ollama: modelStatus }), cache: await store.metadata(), capabilities: { progressTransport, maintenance: !production && !store.snapshotOnly, asyncChat: true, employerDemo: Boolean(demo), accountAccess: demo?.mode === "accounts", accountConfigured: Boolean(demo?.publicConfig), oneClickDemo: Boolean(demo?.config?.invites.some(invite => invite.kind === "link" && demo.invite(invite.id))) }, deployment: { publicOrigin, accessRequired: Boolean(demo) } });
     }
     if (url.pathname === "/api/ready" && req.method === "GET") {
+      if (ollama.provider === "gemini") await store.ensureReady();
       const status = await ollama.status();
       const metadata = await store.metadata();
       const snapshotFresh = Number.isFinite(Date.parse(metadata.updatedAt)) && Date.now() - Date.parse(metadata.updatedAt) <= 7 * 86400_000;
@@ -320,6 +374,7 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       return sendJson(res, 200, jobs.cancel(url.pathname.split("/")[3], owner));
     }
     if (polling && url.pathname.endsWith("/events") && req.method === "GET") {
+      if (progressTransport !== "events") throw new HttpError(404, "Not found.");
       const id = url.pathname.split("/")[3];
       jobs.get(id, owner);
       if (jobs.events.listenerCount(id) >= 2) throw new HttpError(429, "This request already has two progress connections.");
@@ -413,20 +468,30 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
     securityHeaders(res, demo?.publicConfig);
     if (publicOrigin.startsWith("https://")) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     try {
+      if (gatewaySecret !== null) {
+        const { timingSafeEqual } = require("node:crypto");
+        const supplied = req.headers["x-manascribe-gateway"];
+        if (typeof supplied !== "string" || !/^[a-f0-9]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(gatewaySecret))) throw new HttpError(404, "Not found.");
+      }
       if (req.url.length > 2048) throw new HttpError(414, "Request URL is too long.");
       if (!["GET", "HEAD", "POST"].includes(req.method)) throw new HttpError(405, "Method not allowed.");
       // Ignore client-supplied forwarding headers for this global backstop.
       limits.check(`network:${req.socket.remoteAddress}`, { limit: demo ? 360 : 1500 });
       const url = new URL(req.url, "http://jankbot.internal");
+      if (basePath) {
+        if (url.pathname === basePath) { res.writeHead(308, { Location: `${basePath}/${url.search}`, "Cache-Control": "no-store" }); return res.end(); }
+        if (!url.pathname.startsWith(basePath + "/")) throw new HttpError(404, "Not found.");
+        url.pathname = url.pathname.slice(basePath.length);
+      }
       if (url.pathname.startsWith("/api/")) await handleApi(req, res, url);
       else {
-        if (url.pathname === "/" && publicOrigin && /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(req.headers.host || "")) {
-          res.writeHead(302, { Location: `${publicOrigin}/`, "Cache-Control": "no-store" });
+        if (gatewaySecret === null && url.pathname === "/" && publicOrigin && /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(req.headers.host || "")) {
+          res.writeHead(302, { Location: `${publicOrigin}${basePath}/`, "Cache-Control": "no-store" });
           return res.end();
         }
         let pathname;
         try { pathname = decodeURIComponent(url.pathname); } catch { throw new HttpError(400, "Invalid URL encoding."); }
-        await serveStatic(req, res, pathname);
+        await serveStatic(req, res, pathname, basePath, ollama.provider || "ollama", demo?.mode === "public");
       }
     } catch (error) {
       if (error.status === 429) res.setHeader("Retry-After", "60");

@@ -52,7 +52,19 @@ async function main() {
       await assert.rejects(cloud.write(otherAccount, kind, [], latest.version), { status: 503 });
       assert.deepEqual(await cloud.read(session, kind), latest);
     }
+    const incoming = { history: [{ ...deck, id: randomUUID(), kind: "single_card", cards: ["Deadly Dispute"], commanders: [] }],
+      searches: [{ ...search, id: randomUUID(), message: "Imported browser search" }] };
+    const preview = await cloud.previewImport(session, incoming);
+    assert.equal(preview.added.history, 1); assert.equal(preview.added.searches, 1);
+    const imported = await cloud.commitImport(session, preview);
+    for (const kind of ["history", "searches"]) assert.deepEqual(await cloud.read(session, kind), imported[kind]);
+    const repeated = await cloud.previewImport(session, incoming);
+    assert.deepEqual(repeated.added, { history: 0, searches: 0 });
+    await cloud.write(session, "history", imported.history.entries.map((entry, index) => index ? entry : { ...entry, title: entry.title + " edited in another window" }), imported.history.version);
+    await assert.rejects(cloud.commitImport(session, repeated), { status: 409 });
+    assert.deepEqual(await cloud.read(session, "searches"), imported.searches, "A conflicting build revision must not partially commit searches.");
   }
+  console.log("PASS: confirmed imports commit both documents atomically, skip duplicates and leave searches unchanged when another window causes a build conflict.");
   console.log("PASS: the application cloud adapter initializes new accounts, saves decks and searches, reloads across sessions, rejects stale writes and prevents cross-account reads against Firebase emulators.");
   const route = `/users/${alice.uid}/workspace/history`, fields = { schemaVersion: { integerValue: "1" }, content: { stringValue: "[]" } };
   assert.equal((await request(route, alice, "PATCH", fields)).status, 200);

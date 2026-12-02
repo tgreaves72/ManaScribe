@@ -5,8 +5,8 @@ const { HttpError, RateLimiter } = require("./hosting");
 // Account identity replaces invitation access; the original persistent shared
 // budget remains authoritative so creating accounts cannot expand inference use.
 class AccountAccess {
-  constructor({ config, usagePath, identity = null, now = Date.now }) {
-    this.budget = new DemoAccess({ config, usagePath, now });
+  constructor({ config, usagePath, identity = null, now = Date.now, requireExisting = false }) {
+    this.budget = new DemoAccess({ config, usagePath, now, requireExisting });
     const slot = config.invites.filter(item => item.kind === "link" && item.label === "Resume and portfolio");
     if (slot.length !== 1) throw new Error("The existing shared usage budget is required for account access.");
     this.budgetId = slot[0].id;

@@ -65,7 +65,7 @@ const JankBotAccess = (() => {
       notice.textContent = "Verify your email, then return here to finish signing in.";
       return;
     }
-    const response = await fetch("/api/auth/session", { method: "POST", headers: { "Content-Type": "application/json" },
+    const response = await fetch(ManaScribePaths.api("/api/auth/session"), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ idToken: await account.getIdToken(true) }), signal: AbortSignal.timeout(10000) });
     const session = await response.json();
     if (!response.ok) throw new Error(session.error || "Could not establish a secure session.");
@@ -73,18 +73,18 @@ const JankBotAccess = (() => {
     accept(session);
   }
   async function initializeProvider() {
-    const response = await fetch("/api/auth/config", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const response = await fetch(ManaScribePaths.api("/api/auth/config"), { cache: "no-store", signal: AbortSignal.timeout(10000) });
     const config = await response.json();
     if (!response.ok) throw new Error(config.error || "Account sign-in is unavailable.");
     await new Promise((resolve, reject) => {
-      const script = document.createElement("script"); script.src = "/auth-provider.js?v=accounts-1";
+      const script = document.createElement("script"); script.src = ManaScribePaths.asset(document.body.dataset.authProvider);
       script.onload = resolve; script.onerror = () => reject(new Error("Sign-in could not load. Reload this page to try again."));
       document.head.append(script);
     });
     provider = ManaScribeIdentity.createProvider(config); setBusy(false);
   }
   async function ensure() {
-    const response = await fetch("/api/session", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const response = await fetch(ManaScribePaths.api("/api/session"), { cache: "no-store", signal: AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error("Account access is unavailable.");
     const session = await response.json();
     if (session.authenticated) { accept(session); return; }
@@ -123,7 +123,7 @@ const JankBotAccess = (() => {
     if ($("#confirmSignOut").disabled) return;
     $("#confirmSignOut").disabled = true; $("#cancelSignOut").disabled = true;
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(10000) });
+      const response = await fetch(ManaScribePaths.api("/api/auth/logout"), { method: "POST", headers: { "Content-Type": "application/json", "X-ManaScribe-Account": user?.id }, body: "{}", signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error("Sign out failed. Please try again.");
       sessionStorage.removeItem("jankbot_job"); clearTimeout(expires); user = null;
       location.reload();
@@ -131,5 +131,5 @@ const JankBotAccess = (() => {
     finally { $("#confirmSignOut").disabled = false; $("#cancelSignOut").disabled = false; }
   });
   setBusy(true);
-  return { ensure, lock, accountId: () => user?.id || null };
+  return { ensure, lock, accountId: () => user?.id || null, accountEmail: () => user?.email || null };
 })();

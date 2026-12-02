@@ -1,10 +1,12 @@
-# Mana Scribe
+# [Mana Scribe](https://tylergreaves.com/manascribe/)
 
-Mana Scribe is a Magic The Gathering card-search and Commander deck-building web app. It combines Scryfall's card catalog, local Ollama inference, deterministic construction checks, and account-owned cloud saves in a responsive deck workshop.
+Mana Scribe is a Magic The Gathering card-search and Commander deck-building web app. The hosted version combines Scryfall's card catalog, free-tier Gemini, deterministic construction checks, and account-owned Firebase saves in a responsive deck workshop.
 
-[Open Mana Scribe](https://mana-scribe.tail11329c.ts.net/) | [Source](https://github.com/tgreaves72/ManaScribe) | [Report an issue](https://github.com/tgreaves72/ManaScribe/issues)
+The `codex/hostinger-cloud` deployment at `https://tylergreaves.com/manascribe/` runs on the existing Hostinger plan and Gemini's free tier, without laptop services. Firebase email/password and Google sign-in protect account-owned decks and searches. A private single-owner backend keeps sessions, jobs, and persistent quotas consistent across managed web workers. Node permissions, request validation, rate limits, and fail-closed inference remain enforced. See [deployment operations and verification](docs/hostinger-migration.md) for the current verification status.
 
-The live demo runs on an owner-managed Windows laptop. It requires sign-in and remains available only while the laptop, internet connection, Tailscale, and protected services are running. All visitors share a bounded inference allowance.
+[Open Mana Scribe](https://tylergreaves.com/manascribe/) | [Source](https://github.com/tgreaves72/ManaScribe) | [Report an issue](https://github.com/tgreaves72/ManaScribe/issues)
+
+The site uses the existing hosting subscription without paid upgrades or Gemini billing. All accounts share the original bounded inference allowance. Verified users own their Firestore decks and searches across browsers. Existing anonymous browser saves can be reviewed and explicitly imported after login; originals remain untouched. Daily card-data refresh runs on Hostinger at 01:25 UTC.
 
 ## What It Does
 
@@ -13,7 +15,7 @@ The live demo runs on an owner-managed Windows laptop. It requires sign-in and r
 - Recommend synergistic cards or build a Commander deck around a selected Commander, subject to price and construction constraints.
 - Inspect card art, Oracle text, official rulings, estimated prices, mana curves, roles, and published combo prerequisites.
 - Edit, validate, import, and export deck lists. Review replacement proposals before applying them, with revision checks and undo/redo.
-- Sign in with verified email/password or Google. Save decks and submitted searches to the account, not the browser.
+- Save builds and searches to a verified account; review browser saves before importing without overwriting or truncating account data.
 - Use dedicated Chat, Deck, and Card views on mobile.
 
 Try selecting **Teysa Karlov**, then choose a card recommendation or a full deck. Chat also accepts requests such as:
@@ -32,18 +34,26 @@ Deck generation supports Commander. Modern, Standard, Pioneer, and Pauper suppor
 
 | Layer | Implementation |
 | --- | --- |
-| Interface | HTML, CSS, browser JavaScript, locally bundled Firebase Auth SDK, Lucide icons |
-| Server | Node.js HTTP server, authenticated APIs, bounded request queue, server-sent progress events |
+| Interface | HTML, CSS, content-versioned browser JavaScript, Lucide icons |
+| Server | Restricted Node.js workers, one private quota owner, bounded request queue and polling |
 | Card data | Prepared Scryfall Oracle cards, printing prices, functional tags, rulings, and meld metadata |
 | Name search | Pinned Fuse.js with cached format/role-specific indexes and conservative typo correction |
 | Recommendations | Deterministic synergy and price heuristics, role analysis, and construction validation |
-| Language model | One digest-pinned local Ollama model, `qwen2.5:0.5b`, with validated structured outputs |
-| Accounts | Firebase Authentication and user-token-authorized Firestore REST requests |
-| Hosting | Tailscale Funnel to a loopback-only web server; isolated Windows accounts and Job Objects |
+| Language model | Fixed `gemini-3.5-flash-lite`, stateless bounded JSON, no tools or alternate provider |
+| Saved work | Verified-user Firestore documents, conditional atomic imports, no local-storage fallback |
+| Hosting | Existing Hostinger plan, fixed HTTPS PHP gateway, owner-only local IPC and durable private state |
 
 Recognized request templates skip model intent parsing but still require the model for an evidence-constrained explanation. More complex requests use a bounded action schema. The model cannot run commands, select arbitrary tools or URLs, change access rules, or silently override the selected format or budget. Failed inference does not switch models or produce a substitute answer.
 
-## Setup
+## Cloud Deployment
+
+The live site has moved from laptop-hosted Ollama and Tailscale to Hostinger-managed Node.js with free-tier Gemini. A same-origin PHP gateway mounts the application at [`tylergreaves.com/manascribe/`](https://tylergreaves.com/manascribe/) while leaving the portfolio separate. Neither the web app nor its scheduled card-data refresh depends on the owner's laptop.
+
+Firebase email/password and Google sign-in replace invitation links. Verified accounts own decks and searches in Firestore. Existing browser saves require item selection, server validation, duplicate checks, and explicit confirmation before an atomic account import. The deployment preserves consumed inference quotas, request limits, private server credentials, restricted filesystem access, and the existing database ownership rules. It adds no paid services to the existing hosting plan.
+
+## Optional Native Setup
+
+The following commands describe the retained Windows/Ollama/Firebase profile, not the live Hostinger site. No local installation is required to use the hosted app. Follow [Hostinger deployment operations](docs/hostinger-migration.md) for the cloud profile.
 
 Use Node.js 24, npm, Ollama, and Tailscale for the tested Windows hosting route. The application package supports Node.js 22 or newer. Dataset and model preparation require internet access and sufficient disk space; scheduled refresh checks for at least 10 GiB free.
 
@@ -59,7 +69,7 @@ npm run setup -- --pull
 
 Configure Firebase Authentication, authorized domains, a Production-mode Firestore database, and the checked-in ownership rules by following [account setup](docs/account-access.md). Keep the public Firebase app configuration in the ignored `.runtime/firebase-web.json`; do not add service-account private keys. Account-backed saves require the configured account-enabled deployment. The loopback development server (`npm start`) does not provide anonymous cloud accounts or local-storage substitutes.
 
-For an initial public deployment, sign in to Tailscale and run these commands from an Administrator PowerShell as the deployment owner:
+For an optional native public deployment, sign in to Tailscale and run these commands from an Administrator PowerShell as the deployment owner. These commands do not deploy the current Hostinger site:
 
 ```powershell
 npm run start:public
@@ -75,13 +85,15 @@ npm run autostart:status
 
 Read [automatic hosting operations](docs/automatic-hosting.md) before installing, updating, pausing, or resuming the managed services. Reviewed source changes require explicit reinstallation; the live controller never executes an unreviewed working tree. Restarting ends server sessions but does not erase cloud saves or reset consumed quotas.
 
-## Security And Accounts
+## Security And Profiles
 
-Firebase handles passwords. The server verifies signed project-specific identities, verified email, permitted providers, and current account state before issuing a host-only HttpOnly, Secure, SameSite=Strict cookie. Sessions last at most one hour, with two sessions per account. Firestore independently enforces verified account ownership using the user's token, not an administrator credential.
+The hosted profile uses verified Firebase identities and Secure, HttpOnly, SameSite=Strict session cookies. All web workers forward through one owner-only Unix socket, so accounts, cleared cookies, or worker changes cannot split the shared quota or job state. The Gemini key stays in Hostinger's private environment. Firebase web configuration contains public project identifiers, not administrator credentials. Web code cannot write application files, card snapshots, or configuration, and cannot spawn children or workers. Cloud failures remain visible errors, never browser-storage fallbacks.
 
-Each account owns its saved builds and search history. Conditional Firestore commits preserve full update-time precision and reject conflicting edits from another window. Missing first-use documents initialize an empty account workspace; missing databases, denied permissions, malformed stored data, and outages remain errors. The interface confirms saving only after Firebase acknowledges the write. No browser-storage fallback exists.
+Firebase handles passwords in both hosted and optional native account profiles. The server verifies signed project-specific identities, verified email, permitted providers, and current account state before issuing a host-only HttpOnly, Secure, SameSite=Strict cookie. Sessions last at most one hour, with two sessions per account. Firestore independently enforces verified account ownership using the user's token, not an administrator credential.
 
-All accounts share the original persisted portfolio budget: six requests/hour, twenty/day, and sixty lifetime requests, with an owner-controlled expiration. Global limits further cap traffic at two/minute, twelve/hour, and forty/day. Failed admitted inference consumes allowance. New accounts, cleared cookies, new sessions, and service restarts cannot reset those limits.
+In that account profile, each account owns its saved builds and search history. Conditional Firestore commits preserve update-time precision and reject conflicting edits. Missing first-use documents initialize an empty account workspace; missing databases, denied permissions, malformed data, and outages remain errors. Account saves confirm only after Firebase acknowledges the write, with no browser-storage fallback.
+
+Hosted visitors retain the original persisted portfolio budget: six requests/hour, twenty/day, and sixty lifetime requests, expiring January 10, 2027. Global limits further cap traffic at two/minute, twelve/hour, and forty/day. Failed admitted inference consumes allowance. New sessions, cleared cookies, worker changes, and restarts cannot reset these limits.
 
 The native deployment preserves these limits:
 
@@ -97,7 +109,7 @@ Old `#demo=` invitation links are retired. Share the plain live URL with **Mana 
 
 ## Data And Rules
 
-The owner prepares Scryfall data and concrete Commander Spellbook variants outside public requests. Scheduled updates validate complete records, source dates, prices, identity/component metadata, counts, and file hashes before publishing a new snapshot. Failed updates never replace valid data, and snapshots older than seven days fail readiness.
+Hostinger prepares Scryfall data and concrete Commander Spellbook variants outside public requests. Daily updates validate records, source dates, prices, identity/component metadata, counts, and file hashes before atomically publishing a snapshot. Failed updates never replace valid data, and snapshots older than seven days fail readiness.
 
 Construction checks cover format legality, Commander eligibility and pairing, deck size, copy limits, color identity, basic land types, main-deck eligibility, and selected budget constraints. Supplementary objects and meld backs cannot occupy main-deck slots. Existing invalid drafts remain diagnostic context but cannot bypass validation when applying or saving edits.
 
@@ -111,9 +123,11 @@ npm run evaluate
 npm run evaluate:llm -- --limit=3
 ```
 
-The December 1, 2026 application check passed **121 tests**. Coverage includes format/Commander-aware selection, exact-name and face-alias precedence, typo correction, stale UI responses, construction rules, cloud ownership, conditional saves, authentication, persistent quotas, request boundaries, and failure behavior. Desktop and mobile picker checks used the real local catalog without running model requests or saving test data.
+The December 1, 2026 account-restoration check passed **160 tests**. Coverage includes format-aware selection, construction rules, persistent quotas, separate-process routing, bounded relaying, Gemini validation, versioned sign-in assets, explicit import confirmation, duplicate/capacity handling, account-switch rejection, atomic imports, and failure behavior.
 
-The Firebase emulator integration check verifies first-use initialization, deck/search saves, cross-session reloads, stale-write conflicts, and denial of other-account reads/writes without changing production rules. See [account verification](docs/account-access.md) for commands and the distinction between emulator checks and live verified-account testing. `node scripts/smoke-live.js` checks the deployed anonymous-access boundary without consuming inference allowance.
+The prior no-sign-in Hostinger deployment completed real card and 100-card Commander deck requests, validated saved work after reload, rejected Sol Ring as a Commander, and confirmed stable repeated page loads. Its initial dataset published 36,405 cards, 83,990 paper printings, and 117,319 combo records. The account-enabled release is now current, its sign-in/create-account screens load, and `node scripts/smoke-cloud-accounts.js` passes live authentication and security-boundary checks without consuming inference allowance. Live verified-user login and imports still require user participation.
+
+The Firebase emulator integration check also passed confirmed two-document imports, repeated-import duplicate handling, stale-revision atomic rejection, and other-account denial against the unchanged rules. See [account verification](docs/account-access.md) for commands and the distinction between emulator checks and live verified-account testing.
 
 The optional LLM evaluation reports actual completed cases and timing, not a blanket accuracy claim. The small pinned model has known limitations with complex phrasing. See [model benchmarks](docs/model-benchmark.md). The Docker configuration remains an unverified alternative, not the tested account-enabled hosting route.
 
