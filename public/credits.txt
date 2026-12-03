@@ -5,6 +5,11 @@ Published combo records: Commander Spellbook, https://commanderspellbook.com/ an
 Combo matching checks card quantities and required commanders. Review each record's zones, board state and prerequisites; matching cards alone does not demonstrate a playable combo.
 
 Command Tower - illustration by Josu Solano. https://scryfall.com/card/frc/22/command-tower?utm_source=api
+Krenko, Mob Boss (Foundations #204) - illustration by Lie Setiawan. https://scryfall.com/card/fdn/204/krenko-mob-boss
+Jace Beleren (Lorwyn #71) - illustration by Aleksi Briclot. https://scryfall.com/card/lrw/71/jace-beleren
+Ajani Goldmane (Lorwyn #1) - illustration by Aleksi Briclot. https://scryfall.com/card/lrw/1/ajani-goldmane
+Mana symbols provided by Scryfall's symbology API: https://scryfall.com/docs/api/card-symbols
+Deck boxes and portrait motion are original interface treatments. Mana Scribe is not an official MTG Arena product; the Ajani portrait represents Mana Scribe's assistant, not an official character service.
 Teysa Karlov - illustration by Magali Villeneuve. https://scryfall.com/card/cmm/359/teysa-karlov?utm_source=api
 Yarok, the Desecrated - illustration by Daarken. https://scryfall.com/card/ecc/136/yarok-the-desecrated?utm_source=api
 Niv-Mizzet, Parun - illustration by Svetlin Velinov. https://scryfall.com/card/otc/235/niv-mizzet-parun?utm_source=api
@@ -25,3 +30,12 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Cinzel display font: Copyright 2020 The Cinzel Project Authors.
+Source: https://github.com/google/fonts/tree/main/ofl/cinzel
+Licensed under the SIL Open Font License 1.1; complete license: font-cinzel-license.txt
+Mana Scribe uses Cinzel as a freely licensed card-inspired face, not Wizards' proprietary Beleren font.
+The five-color faceted lotus emblem is original Mana Scribe vector artwork inspired by a jeweled lotus. It is not an official Wizards or Magic logo.
+Mechanic explanations distinguish deck roles from rules keywords. Rules references: https://magic.wizards.com/en/rules and https://magic.wizards.com/en/keyword-glossary
+Commander popularity ranks: EDHREC, https://edhrec.com/commanders, Past 2 Years, snapshot captured December 2, 2026. The gallery preserves ranks 1-100 and checks current catalog eligibility separately. Popularity is not a synergy or price ranking. No visitor request scrapes EDHREC.
+Modern, Standard, Pioneer and Pauper popular-card lists: MTGGoldfish format-staples creature, spell and land tables, https://www.mtggoldfish.com/format-staples/modern (and corresponding format paths), captured December 2, 2026. The lists combine published deck percentages, check exact canonical names and format legality, rank by percentage and break reported ties alphabetically. Each gallery contains 100 legal cards at preparation time; current legality is checked again when served. Pauper's category-table cutoff does not establish exhaustive global top-100 coverage, so its list represents 100 popular cards from those published tables. No visitor request scrapes the publisher. Run scripts/prepare-format-rankings.cjs to explicitly refresh the attributed snapshots.

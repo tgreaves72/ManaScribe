@@ -59,18 +59,18 @@ test("Commander basic land types obey color identity independently of incomplete
   assert.equal(commanderInclusionErrors(card("Any-color land", { type_line: "Land", color_identity: [], produced_mana: ["W", "U", "B", "R", "G"] }), ["U"]).length, 0);
 });
 
-test("candidate filtering excludes supplementary cards and meld backs but leaves catalog inspection available", () => {
+test("candidate filtering excludes supplementary cards and meld backs but leaves catalog inspection available", async () => {
   const store = storeWith([attraction, front, back]);
   assert.equal(store.byName.get(attraction.name), attraction);
-  assert.ok(!store.candidates({ format: "commander", colorIdentity: ["U", "W"] }).includes(attraction));
-  assert.ok(!store.candidates({ format: "commander", colorIdentity: ["U", "W"] }).includes(back));
-  assert.ok(store.candidates({ format: "commander", colorIdentity: ["U", "W"] }).includes(front));
+  assert.ok(!(await store.candidates({ format: "commander", colorIdentity: ["U", "W"] })).includes(attraction));
+  assert.ok(!(await store.candidates({ format: "commander", colorIdentity: ["U", "W"] })).includes(back));
+  assert.ok((await store.candidates({ format: "commander", colorIdentity: ["U", "W"] })).includes(front));
 });
 
 test("generation and recommendations independently reject illegal deck entries and locked-card bypasses", async () => {
   const store = storeWith([attraction]);
   const candidates = store.candidates.bind(store);
-  store.candidates = options => [...candidates(options), attraction];
+  store.candidates = async options => [...await candidates(options), attraction];
   const deck = await buildCommanderDeck({ commander: leader, store, constraints: { maxPrice: 2, totalBudget: 20 } });
   assert.equal(deck.cards.length, 100); assert.equal(deck.validation.ok, true);
   assert.ok(deck.cards.every(item => !mainDeckIssue(item.card)));

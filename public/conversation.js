@@ -9,13 +9,18 @@
   function cardImage(card) { return card?.image_uris?.normal || card?.image_uris?.large || card?.card_faces?.[0]?.image_uris?.normal || ""; }
   function request(name, intent, format) {
     if (!name || !["recommend_card", "build_deck"].includes(intent)) throw new Error("Select a card and supported action.");
-    if (intent === "build_deck" && format !== "commander") throw new Error("Deck generation supports Commander only.");
+    if (!["commander", "modern", "standard", "pioneer", "pauper"].includes(format)) throw new Error("Choose a supported format.");
     return { anchorName: name, intent, format, message: intent === "build_deck" ? `Give me a deck based around ${name}.` : `Give me a card that works well with ${name}.` };
   }
-  function selection(name, format) {
-    return `<p class="selection-question">${format === "commander" ? "One card, or a full deck?" : "Find a card for this build?"}</p>
-      <div class="start-actions"><button type="button" data-start-intent="recommend_card" data-anchor="${escapeHtml(name)}"><span class="icon icon-plus" aria-hidden="true"></span>Find one card</button>
-      ${format === "commander" ? `<button type="button" data-start-intent="build_deck" data-anchor="${escapeHtml(name)}"><span class="icon icon-layers" aria-hidden="true"></span>Build a deck</button>` : ""}</div>`;
+  function selection(name, format, { minimum = null, totalBudget = minimum, landCount = format === "commander" ? 37 : 24, canPartner = false, partner = null } = {}) {
+    const priced = typeof minimum === "number" && Number.isFinite(minimum) && minimum >= 0;
+    return `<p class="selection-question">Let’s build around ${escapeHtml(name)}${partner ? ` and ${escapeHtml(partner)}` : ""}. What can we spend, and how many lands?</p>
+      ${priced ? `<label class="build-prompt-label" for="totalBudget">Total purchase budget ($) <small>${money(minimum)} (minimum)</small></label>
+      <input class="build-prompt-input" id="totalBudget" type="number" min="${minimum.toFixed(2)}" max="10000" step="0.01" value="${Number(totalBudget ?? minimum).toFixed(2)}" form="chatForm" required aria-describedby="buildBudgetNote">` : '<p class="invalid-text">This card has no tracked USD price. A purchase budget cannot be verified until its price is available.</p>'}
+      <label class="build-prompt-label" for="landCount">Lands</label><input class="build-prompt-input land-input" id="landCount" type="number" min="20" max="${format === "commander" ? 48 : 32}" value="${landCount}" form="chatForm" required>
+      ${priced ? '<p id="buildBudgetNote" class="build-budget-note">The minimum covers your selected card only. Raise it to cover the rest of the deck. Prices exclude shipping and tax.</p>' : ""}
+      <div class="start-actions">${canPartner && format === "commander" ? `<button type="button" class="partner-pick" data-pick-partner><span class="icon icon-plus" aria-hidden="true"></span>${partner ? "Change second Commander" : "Choose a second Commander"}</button>${partner ? '<button type="button" data-remove-partner>Use one Commander</button>' : ""}` : ""}
+      <button type="button" data-build-confirm data-anchor="${escapeHtml(name)}" data-unavailable="${!priced}" ${!priced ? "disabled" : ""}><span class="icon icon-layers" aria-hidden="true"></span>Build a deck</button></div>`;
   }
   function recommendation(payload) {
     const rec = payload.result.recommendation, card = rec.card, image = cardImage(card);

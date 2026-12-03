@@ -11,7 +11,7 @@ async function versionAssets(directory, { mode = "accounts" } = {}) {
   let html = await fs.readFile(index, "utf8");
   if (mode === "public") html = html.replace('src="access.js?v=domain-1"', 'src="guest-access.js"').replace('src="storage.js?v=domain-1"', 'src="guest-storage.js"');
   const access = mode === "accounts" ? ["access.js", "storage.js"] : ["guest-access.js", "guest-storage.js"];
-  for (const name of ["styles.css", "paths.js", ...access, "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "app.js"]) {
+  for (const name of ["styles.css", "paths.js", "request.js", ...access, "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "deck-library.js", "card-mechanics.js", "app.js"]) {
     const hash = createHash("sha256").update(await fs.readFile(path.join(target, name))).digest("hex").slice(0, 16);
     const pattern = new RegExp('(src|href|data-auth-provider)="' + name.replaceAll(".", "\\.") + '(?:\\?v=[A-Za-z0-9_-]+)?"', "g");
     let replacements = 0;

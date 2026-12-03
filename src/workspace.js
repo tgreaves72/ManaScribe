@@ -1,6 +1,6 @@
 const { normalizeName } = require("./card-names");
 const { constraintsInput } = require("./constraints");
-const { validateCommanderDeck } = require("./deck-rules");
+const { validateCommanderDeck, validateConstructedDeck } = require("./deck-rules");
 const { scoreCard, roles, recommendCard, deckStats } = require("./recommender");
 function invalid(message, status = 400) { const error = new Error(message); error.status = status; throw error; }
 async function exactCard(store, name) {
@@ -27,6 +27,9 @@ async function readWorkspace(input, store) {
     // Invalid canonical drafts remain usable context; proposed results must pass validation.
     validation = validateCommanderDeck(commanders, cards);
     commanders.forEach(card => { const item = cards.find(item => item.card.name === card.name); item.roles = [...new Set([...item.roles, "commander"])]; });
+  } else if (input.kind === "constructed_deck") {
+    if (!["modern", "standard", "pioneer", "pauper"].includes(input.format)) invalid("Select the saved deck's constructed format.");
+    validation = validateConstructedDeck(input.format, cards);
   }
   const recent = input.recent || [];
   if (!Array.isArray(recent) || recent.length > 6 || recent.some(row => !row || !["user", "assistant"].includes(row.role) || typeof row.content !== "string" || row.content.length > 700)) invalid("Conversation context is too large or invalid.");

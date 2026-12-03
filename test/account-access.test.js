@@ -8,6 +8,8 @@ const { AccountAccess } = require("../src/account-access");
 const { digest } = require("../src/demo-access");
 const { FirebaseIdentity, firebaseConfig } = require("../src/firebase-identity");
 const { createApp } = require("../server");
+const { IDLE_MS } = require("../src/account-access");
+const { SessionVault } = require("../src/session-vault");
 
 const config = { apiKey: "AIza" + "a".repeat(35), projectId: "test-mana-scribe", authDomain: "test-mana-scribe.firebaseapp.com", appId: "1:123:web:abc123" };
 const budget = () => ({ version: 1, hostProbeHash: digest("host-probe"), invites: [{ id: "b".repeat(24), kind: "link", label: "Resume and portfolio", codeHash: digest("retired-token"), enabled: true, expiresAt: new Date(Date.now() + 86400_000).toISOString() }] });
@@ -15,12 +17,13 @@ async function access(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mana-scribe-accounts-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const identity = { config, verify: async token => ({ uid: token, email: `${token}@example.invalid`, expiresAt: Date.now() + 3600_000 }) };
+  identity.refresh = async token => ({ user: await identity.verify(token), idToken: token, refreshToken: token });
   const demo = new AccountAccess({ config: budget(), usagePath: path.join(dir, "usage.json"), identity, ...options });
   await demo.initialize(); return { demo, dir, identity };
 }
 async function login(demo, token) {
   let cookie;
-  const session = await demo.exchange({ headers: {} }, { setHeader(name, value) { if (name === "Set-Cookie") cookie = value; } }, token);
+  const session = await demo.exchange({ headers: {} }, { setHeader(name, value) { if (name === "Set-Cookie") cookie = value; } }, token, token);
   return { session, cookie: cookie.split(";")[0], header: cookie };
 }
 
@@ -66,6 +69,56 @@ test("provider outages and revocations fail closed on session recheck", async t 
   assert.equal(demo.sessions.size, 0);
 });
 
+test("active sessions renew ID tokens beyond one hour but background requests never extend inactivity", async t => {
+  let now = Date.now(), renewals = 0;
+  const user = () => ({ uid: "alice", email: "alice@example.invalid", expiresAt: now + 3600_000, authTime: 100 });
+  const identity = { config, verify: async () => user(), refresh: async () => { renewals++; return { user: user(), idToken: "renewed", refreshToken: "private-refresh" }; } };
+  const { demo } = await access(t, { now: () => now, identity });
+  const first = await login(demo, "alice"), req = { headers: { cookie: first.cookie } };
+  assert.equal(first.session.expiresAt, now + IDLE_MS);
+  const response = { setHeader() {} };
+  for (let minute = 0; minute < 70; minute++) { now += 60_000; await demo.activity(req, response); }
+  assert.ok(renewals >= 2, "Firebase tokens must renew rather than accepting expired credentials");
+  const deadline = first.session.expiresAt;
+  now += 20 * 60_000; await demo.require(req); assert.equal(first.session.expiresAt, deadline);
+  now = deadline; await assert.rejects(demo.require(req), { status: 401 });
+});
+
+test("renewal credentials must bind to the same account and authentication event", async t => {
+  const { demo, identity } = await access(t);
+  identity.refresh = async () => ({ user: { uid: "bob", authTime: 1 }, idToken: "bob", refreshToken: "private" });
+  await assert.rejects(login(demo, "alice"), { status: 401 }); assert.equal(demo.sessions.size, 0);
+  identity.refresh = async () => ({ user: { uid: "alice", authTime: 1 }, idToken: "alice", refreshToken: "private" });
+  await assert.rejects(login(demo, "alice"), { status: 401 }); assert.equal(demo.sessions.size, 0);
+});
+
+test("encrypted sessions survive restart without exposing credentials and explicit logout persists", async t => {
+  const { demo, dir } = await access(t);
+  const secret = "a".repeat(64), sessionPath = path.join(dir, "sessions.enc");
+  demo.vault = new SessionVault(sessionPath, secret);
+  const first = await login(demo, "alice"), req = { headers: { cookie: first.cookie } };
+  const bytes = await fs.readFile(sessionPath);
+  assert.ok(!bytes.includes(Buffer.from("alice"))); assert.ok(!bytes.includes(Buffer.from(first.cookie)));
+  const restart = new AccountAccess({ config: demo.budget.config, usagePath: demo.budget.usagePath, identity: demo.identity, sessionPath, sessionSecret: secret });
+  await restart.initialize(); assert.equal((await restart.require(req)).uid, "alice");
+  await restart.logout(req, { setHeader() {} });
+  const again = new AccountAccess({ config: demo.budget.config, usagePath: demo.budget.usagePath, identity: demo.identity, sessionPath, sessionSecret: secret });
+  await again.initialize(); await assert.rejects(again.require(req), { status: 401 });
+  bytes[bytes.length - 1] ^= 1; await fs.writeFile(sessionPath, bytes);
+  await assert.rejects(new SessionVault(sessionPath, secret).load());
+});
+
+test("an ID token renewal outage retains the session but revoked credentials remove it", async t => {
+  let now = Date.now();
+  const { demo, identity } = await access(t, { now: () => now });
+  const first = await login(demo, "alice"), req = { headers: { cookie: first.cookie } };
+  first.session.tokenExpiresAt = now + 30_000; now += 61_000;
+  identity.refresh = async () => { throw Object.assign(Error("Unavailable"), { status: 503 }); };
+  await assert.rejects(demo.require(req), { status: 503 }); assert.equal(demo.sessions.size, 1);
+  identity.refresh = async () => { throw Object.assign(Error("Revoked"), { status: 401 }); };
+  await assert.rejects(demo.require(req), { status: 401 }); assert.equal(demo.sessions.size, 0);
+});
+
 test("Firebase configuration accepts only the exact public app fields and project auth domain", () => {
   assert.deepEqual(firebaseConfig(config), config);
   for (const change of [{ privateKey: "secret" }, { authDomain: "attacker.example" }, { projectId: "../other" }, { apiKey: "invalid" }]) assert.throws(() => firebaseConfig({ ...config, ...change }));
@@ -100,6 +153,27 @@ test("identity service failure never authenticates from cached or unsigned claim
   await assert.rejects(identity.verify("unsigned"), { status: 401 });
 });
 
+test("Firebase renewal uses only the official endpoint and revalidates the returned signed identity", async () => {
+  const { publicKey } = await keys, signed = await jwtFixture();
+  let refreshRequest;
+  const identity = new FirebaseIdentity(config, { keyResolver: async () => publicKey, fetchImpl: async (url, options) => {
+    if (url.startsWith("https://securetoken.googleapis.com/v1/token?key=")) {
+      refreshRequest = options;
+      return new Response(JSON.stringify({ id_token: signed, refresh_token: "rotated-private-token", user_id: "alice" }));
+    }
+    return new Response(JSON.stringify({ users: [{ localId: "alice", email: "alice@example.invalid", emailVerified: true, validSince: "0" }] }));
+  } });
+  const result = await identity.refresh("private-token");
+  assert.equal(result.user.uid, "alice"); assert.equal(result.refreshToken, "rotated-private-token");
+  assert.equal(refreshRequest.redirect, "error");
+  assert.equal(new URLSearchParams(refreshRequest.body).get("grant_type"), "refresh_token");
+  for (const token of [null, "", "bad token", "x".repeat(8001)]) await assert.rejects(identity.refresh(token), { status: 401 });
+  identity.fetch = async () => new Response(JSON.stringify({ error: { message: "TOKEN_EXPIRED" } }), { status: 400 });
+  await assert.rejects(identity.refresh("private-token"), { status: 401 });
+  identity.fetch = async () => new Response("{}", { status: 429 });
+  await assert.rejects(identity.refresh("private-token"), { status: 503 });
+});
+
 test("production account routes retire invitations and reject cross-origin session exchange", async t => {
   const { demo } = await access(t);
   let serviceCalls = 0;
@@ -112,11 +186,16 @@ test("production account routes retire invitations and reject cross-origin sessi
   const post = (origin, body) => fetch(url + "/api/auth/session", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   assert.equal((await post("https://attacker.example", { idToken: "alice" })).status, 403);
   assert.equal((await post(url, { idToken: "alice", uid: "bob" })).status, 400);
-  const response = await post(url, { idToken: "alice" }); assert.equal(response.status, 200);
+  const response = await post(url, { idToken: "alice", refreshToken: "alice" }); assert.equal(response.status, 200);
   assert.ok(!(await response.text()).includes("providerToken"));
   const cookie = response.headers.get("set-cookie").split(";")[0];
   const logout = account => fetch(url + "/api/auth/logout", { method: "POST", headers: { Cookie: cookie, Origin: url, "Content-Type": "application/json", "X-ManaScribe-Account": account }, body: "{}" });
   assert.equal((await logout(digest("bob"))).status, 401);
   assert.equal((await (await fetch(url + "/api/session", { headers: { Cookie: cookie } })).json()).authenticated, true);
+  const activity = (origin, account) => fetch(url + "/api/auth/activity", { method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json", "X-ManaScribe-Account": account }, body: "{}" });
+  assert.equal((await activity("https://attacker.example", digest("alice"))).status, 403);
+  assert.equal((await activity(url, digest("bob"))).status, 401);
+  const renewed = await activity(url, digest("alice")); assert.equal(renewed.status, 200);
+  assert.match(renewed.headers.get("set-cookie"), /Max-Age=2100/);
   assert.equal((await logout(digest("alice"))).status, 200);
 });

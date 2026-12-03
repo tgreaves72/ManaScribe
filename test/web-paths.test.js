@@ -32,6 +32,20 @@ test("subdirectory hosting mounts pages, assets and authenticated APIs without t
   assert.ok(!/<(?:script|img|link)[^>]+(?:src|href)="\//.test(html));
   assert.equal((await get("/ManaScribe/paths.js")).status, 200);
   assert.equal((await get("/ManaScribe/styles.css")).status, 200);
+  const font = await get("/ManaScribe/font-cinzel.ttf");
+  assert.equal(font.status, 200); assert.equal(font.headers.get("content-type"), "font/ttf");
+  assert.ok((await font.arrayBuffer()).byteLength > 10000);
+  assert.equal((await get("/ManaScribe/icon-gem.svg")).status, 200);
+  assert.equal((await get("/ManaScribe/deck-library.js")).status, 200);
+  assert.equal((await get("/ManaScribe/art-ajani.jpg")).status, 200);
+  const pip = await get("/ManaScribe/mana/WB.svg");
+  assert.equal(pip.status, 200); assert.match(pip.headers.get("content-type"), /image\/svg\+xml/);
+  assert.equal((await get("/ManaScribe/mana/private.json")).status, 404);
+  for (const art of ["art-krenko-foundations.jpg", "art-jace-lorwyn.jpg"]) {
+    const image = await get(`/ManaScribe/${art}`);
+    assert.equal(image.status, 200); assert.equal(image.headers.get("content-type"), "image/jpeg");
+    assert.ok((await image.arrayBuffer()).byteLength > 10000);
+  }
   assert.equal((await get("/ManaScribe/api/session")).status, 200);
   assert.equal((await get("/ManaScribe/api/workspace")).status, 401);
   assert.equal((await get("/ManaScribe/%2e%2e%5cpackage.json")).status, 403);

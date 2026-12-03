@@ -105,4 +105,18 @@ function validateCommanderDeck(commanders, items) {
   }
   return { ok: errors.length === 0, errors: [...new Set(errors)], rulesVersion: "2026-09-25", scope: "Main-deck eligibility, commander eligibility/pairing, size, copies, color identity and basic land types; not a full card-text rules audit or bracket certification" };
 }
-module.exports = { frontType, isLand, isBasic, meldComponent, mainDeckIssue, commanderInclusionErrors, eligibleCommander, selectionIssue, copyLimit, canPair, validateCommanderDeck };
+function validateConstructedDeck(format, items) {
+  const errors = [], names = new Map();
+  if (items.length < 60) errors.push(`${format} decks require at least 60 mainboard cards; found ${items.length}.`);
+  for (const { card } of items) {
+    const issue = mainDeckIssue(card);
+    if (issue) errors.push(`${card.name}: ${issue}`);
+    if (!isBasic(card)) names.set(card.name, (names.get(card.name) || 0) + 1);
+    if (card.legalities?.[format] !== "legal") errors.push(`${card.name} is not ${format} legal.`);
+  }
+  for (const [name, count] of names) {
+    if (count > copyLimit(items.find(item => item.card.name === name).card, false)) errors.push(`${name} exceeds its copy limit.`);
+  }
+  return { ok: !errors.length, errors: [...new Set(errors)], rulesVersion: "2026-09-25", scope: "Main-deck eligibility, minimum size, copies and snapshot format legality; not a full card-text rules audit" };
+}
+module.exports = { frontType, isLand, isBasic, meldComponent, mainDeckIssue, commanderInclusionErrors, eligibleCommander, selectionIssue, copyLimit, canPair, validateCommanderDeck, validateConstructedDeck };

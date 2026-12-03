@@ -1,0 +1,408 @@
+{
+  "source": "https://edhrec.com/commanders",
+  "period": "Past 2 Years",
+  "capturedAt": "2026-12-02",
+  "commanders": [
+    {
+      "name": "Y'shtola, Night's Blessed",
+      "label": "Y'shtola, Night's Blessed"
+    },
+    {
+      "name": "Edgar Markov",
+      "label": "Edgar Markov"
+    },
+    {
+      "name": "The Ur-Dragon",
+      "label": "The Ur-Dragon"
+    },
+    {
+      "name": "Atraxa, Praetors' Voice",
+      "label": "Atraxa, Praetors' Voice"
+    },
+    {
+      "name": "Krenko, Mob Boss",
+      "label": "Krenko, Mob Boss"
+    },
+    {
+      "name": "Vivi Ornitier",
+      "label": "Vivi Ornitier"
+    },
+    {
+      "name": "Teval, the Balanced Scale",
+      "label": "Teval, the Balanced Scale"
+    },
+    {
+      "name": "Sauron, the Dark Lord",
+      "label": "Sauron, the Dark Lord"
+    },
+    {
+      "name": "Kaalia of the Vast",
+      "label": "Kaalia of the Vast"
+    },
+    {
+      "name": "Fire Lord Azula",
+      "label": "Fire Lord Azula"
+    },
+    {
+      "name": "Giada, Font of Hope",
+      "label": "Giada, Font of Hope"
+    },
+    {
+      "name": "Pantlaza, Sun-Favored",
+      "label": "Pantlaza, Sun-Favored"
+    },
+    {
+      "name": "Ms. Bumbleflower",
+      "label": "Ms. Bumbleflower"
+    },
+    {
+      "name": "Toph, the First Metalbender",
+      "label": "Toph, the First Metalbender"
+    },
+    {
+      "name": "Lathril, Blade of the Elves",
+      "label": "Lathril, Blade of the Elves"
+    },
+    {
+      "name": "Hearthhull, the Worldseed",
+      "label": "Hearthhull, the Worldseed"
+    },
+    {
+      "name": "The Wise Mothman",
+      "label": "The Wise Mothman"
+    },
+    {
+      "name": "Jodah, the Unifier",
+      "label": "Jodah, the Unifier"
+    },
+    {
+      "name": "Cloud, Ex-SOLDIER",
+      "label": "Cloud, Ex-SOLDIER"
+    },
+    {
+      "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+      "label": "Kefka, Court Mage"
+    },
+    {
+      "name": "Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel",
+      "label": "Sephiroth, Fabled SOLDIER"
+    },
+    {
+      "name": "Nekusar, the Mindrazer",
+      "label": "Nekusar, the Mindrazer"
+    },
+    {
+      "name": "Kenrith, the Returned King",
+      "label": "Kenrith, the Returned King"
+    },
+    {
+      "name": "Yuriko, the Tiger's Shadow",
+      "label": "Yuriko, the Tiger's Shadow"
+    },
+    {
+      "name": "Isshin, Two Heavens as One",
+      "label": "Isshin, Two Heavens as One"
+    },
+    {
+      "name": "Baylen, the Haymaker",
+      "label": "Baylen, the Haymaker"
+    },
+    {
+      "name": "Hashaton, Scarab's Fist",
+      "label": "Hashaton, Scarab's Fist"
+    },
+    {
+      "name": "Valgavoth, Harrower of Souls",
+      "label": "Valgavoth, Harrower of Souls"
+    },
+    {
+      "name": "Ashling, the Limitless",
+      "label": "Ashling, the Limitless"
+    },
+    {
+      "name": "Miirym, Sentinel Wyrm",
+      "label": "Miirym, Sentinel Wyrm"
+    },
+    {
+      "name": "Chatterfang, Squirrel General",
+      "label": "Chatterfang, Squirrel General"
+    },
+    {
+      "name": "Ulalek, Fused Atrocity",
+      "label": "Ulalek, Fused Atrocity"
+    },
+    {
+      "name": "Frodo, Adventurous Hobbit",
+      "partner": "Sam, Loyal Attendant",
+      "label": "Frodo, Adventurous Hobbit"
+    },
+    {
+      "name": "Esika, God of the Tree // The Prismatic Bridge",
+      "label": "Esika, God of the Tree"
+    },
+    {
+      "name": "Bello, Bard of the Brambles",
+      "label": "Bello, Bard of the Brambles"
+    },
+    {
+      "name": "Hakbal of the Surging Soul",
+      "label": "Hakbal of the Surging Soul"
+    },
+    {
+      "name": "Rin and Seri, Inseparable",
+      "label": "Rin and Seri, Inseparable"
+    },
+    {
+      "name": "Muldrotha, the Gravetide",
+      "label": "Muldrotha, the Gravetide"
+    },
+    {
+      "name": "Glarb, Calamity's Augur",
+      "label": "Glarb, Calamity's Augur"
+    },
+    {
+      "name": "Maralen, Fae Ascendant",
+      "label": "Maralen, Fae Ascendant"
+    },
+    {
+      "name": "Kuja, Genome Sorcerer // Trance Kuja, Fate Defied",
+      "label": "Kuja, Genome Sorcerer"
+    },
+    {
+      "name": "Animar, Soul of Elements",
+      "label": "Animar, Soul of Elements"
+    },
+    {
+      "name": "Ureni of the Unwritten",
+      "label": "Ureni of the Unwritten"
+    },
+    {
+      "name": "Aragorn, the Uniter",
+      "label": "Aragorn, the Uniter"
+    },
+    {
+      "name": "Tidus, Yuna's Guardian",
+      "label": "Tidus, Yuna's Guardian"
+    },
+    {
+      "name": "Mr. House, President and CEO",
+      "label": "Mr. House, President and CEO"
+    },
+    {
+      "name": "Caesar, Legion's Emperor",
+      "label": "Caesar, Legion's Emperor"
+    },
+    {
+      "name": "Arcades, the Strategist",
+      "label": "Arcades, the Strategist"
+    },
+    {
+      "name": "Ygra, Eater of All",
+      "label": "Ygra, Eater of All"
+    },
+    {
+      "name": "Oloro, Ageless Ascetic",
+      "label": "Oloro, Ageless Ascetic"
+    },
+    {
+      "name": "Wilhelt, the Rotcleaver",
+      "label": "Wilhelt, the Rotcleaver"
+    },
+    {
+      "name": "Flubs, the Fool",
+      "label": "Flubs, the Fool"
+    },
+    {
+      "name": "Breya, Etherium Shaper",
+      "label": "Breya, Etherium Shaper"
+    },
+    {
+      "name": "Kinnan, Bonder Prodigy",
+      "label": "Kinnan, Bonder Prodigy"
+    },
+    {
+      "name": "Meren of Clan Nel Toth",
+      "label": "Meren of Clan Nel Toth"
+    },
+    {
+      "name": "The Necrobloom",
+      "label": "The Necrobloom"
+    },
+    {
+      "name": "The Wandering Minstrel",
+      "label": "The Wandering Minstrel"
+    },
+    {
+      "name": "Avatar Aang // Aang, Master of Elements",
+      "label": "Avatar Aang"
+    },
+    {
+      "name": "Zurgo Stormrender",
+      "label": "Zurgo Stormrender"
+    },
+    {
+      "name": "Felothar the Steadfast",
+      "label": "Felothar the Steadfast"
+    },
+    {
+      "name": "Terra, Herald of Hope",
+      "label": "Terra, Herald of Hope"
+    },
+    {
+      "name": "Korvold, Fae-Cursed King",
+      "label": "Korvold, Fae-Cursed King"
+    },
+    {
+      "name": "Teysa Karlov",
+      "label": "Teysa Karlov"
+    },
+    {
+      "name": "Zhulodok, Void Gorger",
+      "label": "Zhulodok, Void Gorger"
+    },
+    {
+      "name": "Atla Palani, Nest Tender",
+      "label": "Atla Palani, Nest Tender"
+    },
+    {
+      "name": "Betor, Ancestor's Voice",
+      "label": "Betor, Ancestor's Voice"
+    },
+    {
+      "name": "Tom Bombadil",
+      "label": "Tom Bombadil"
+    },
+    {
+      "name": "Queen Marchesa",
+      "label": "Queen Marchesa"
+    },
+    {
+      "name": "Gishath, Sun's Avatar",
+      "label": "Gishath, Sun's Avatar"
+    },
+    {
+      "name": "Auntie Ool, Cursewretch",
+      "label": "Auntie Ool, Cursewretch"
+    },
+    {
+      "name": "Choco, Seeker of Paradise",
+      "label": "Choco, Seeker of Paradise"
+    },
+    {
+      "name": "Shorikai, Genesis Engine",
+      "label": "Shorikai, Genesis Engine"
+    },
+    {
+      "name": "Urza, Lord High Artificer",
+      "label": "Urza, Lord High Artificer"
+    },
+    {
+      "name": "Kotis, the Fangkeeper",
+      "label": "Kotis, the Fangkeeper"
+    },
+    {
+      "name": "Helga, Skittish Seer",
+      "label": "Helga, Skittish Seer"
+    },
+    {
+      "name": "Kilo, Apogee Mind",
+      "label": "Kilo, Apogee Mind"
+    },
+    {
+      "name": "Terra, Magical Adept // Esper Terra",
+      "label": "Terra, Magical Adept"
+    },
+    {
+      "name": "Sisay, Weatherlight Captain",
+      "label": "Sisay, Weatherlight Captain"
+    },
+    {
+      "name": "Go-Shintai of Life's Origin",
+      "label": "Go-Shintai of Life's Origin"
+    },
+    {
+      "name": "K'rrik, Son of Yawgmoth",
+      "label": "K'rrik, Son of Yawgmoth"
+    },
+    {
+      "name": "Arabella, Abandoned Doll",
+      "label": "Arabella, Abandoned Doll"
+    },
+    {
+      "name": "Zaxara, the Exemplary",
+      "label": "Zaxara, the Exemplary"
+    },
+    {
+      "name": "The First Sliver",
+      "label": "The First Sliver"
+    },
+    {
+      "name": "Norman Osborn // Green Goblin",
+      "label": "Norman Osborn"
+    },
+    {
+      "name": "Ragost, Deft Gastronaut",
+      "label": "Ragost, Deft Gastronaut"
+    },
+    {
+      "name": "Xyris, the Writhing Storm",
+      "label": "Xyris, the Writhing Storm"
+    },
+    {
+      "name": "Hope Estheim",
+      "label": "Hope Estheim"
+    },
+    {
+      "name": "Ghyrson Starn, Kelermorph",
+      "label": "Ghyrson Starn, Kelermorph"
+    },
+    {
+      "name": "Eriette of the Charmed Apple",
+      "label": "Eriette of the Charmed Apple"
+    },
+    {
+      "name": "Witherbloom, the Balancer",
+      "label": "Witherbloom, the Balancer"
+    },
+    {
+      "name": "High Perfect Morcant",
+      "label": "High Perfect Morcant"
+    },
+    {
+      "name": "Captain N'ghathrod",
+      "label": "Captain N'ghathrod"
+    },
+    {
+      "name": "Henzie \"Toolbox\" Torre",
+      "label": "Henzie \"Toolbox\" Torre"
+    },
+    {
+      "name": "Urtet, Remnant of Memnarch",
+      "label": "Urtet, Remnant of Memnarch"
+    },
+    {
+      "name": "Omnath, Locus of Creation",
+      "label": "Omnath, Locus of Creation"
+    },
+    {
+      "name": "Voja, Jaws of the Conclave",
+      "label": "Voja, Jaws of the Conclave"
+    },
+    {
+      "name": "Jin Sakai, Ghost of Tsushima",
+      "label": "Jin Sakai, Ghost of Tsushima"
+    },
+    {
+      "name": "Magda, Brazen Outlaw",
+      "label": "Magda, Brazen Outlaw"
+    },
+    {
+      "name": "Obeka, Splitter of Seconds",
+      "label": "Obeka, Splitter of Seconds"
+    },
+    {
+      "name": "Alela, Cunning Conqueror",
+      "label": "Alela, Cunning Conqueror"
+    }
+  ]
+}

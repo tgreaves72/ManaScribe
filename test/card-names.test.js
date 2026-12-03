@@ -65,12 +65,23 @@ test("direct request grammar preserves misspellings and does not swallow complex
   assert.equal(directRequest("Tell me how graveyard triggers work."), null);
 });
 
-test("candidate pools cache by format and color identity and invalidate on reindex", () => {
+test("candidate pools cache by format and color identity and invalidate on reindex", async () => {
   const store = new CardStore({ dataDir: ".", snapshotOnly: true });
   store.index(cards);
-  assert.equal(store.candidates({}), store.candidates({}));
+  assert.equal(await store.candidates({}), await store.candidates({}));
   store.index([cards[0]]);
-  assert.equal(store.candidates({}).length, 1);
+  assert.equal((await store.candidates({})).length, 1);
+});
+
+test("asynchronous candidate filtering cancels and never caches an obsolete catalog", async () => {
+  const store = new CardStore({ dataDir: ".", snapshotOnly: true });
+  store.index(Array.from({ length: 512 }, () => cards[0]));
+  const controller = new AbortController(), canceled = store.candidates({}, controller.signal);
+  setImmediate(() => controller.abort());
+  await assert.rejects(canceled, { status: 499 }); assert.equal(store.candidateCache.size, 0);
+  const pending = store.candidates({}); setImmediate(() => store.index([cards[0]]));
+  await assert.rejects(pending, /catalog changed/); assert.equal(store.candidateCache.size, 0);
+  assert.equal((await store.candidates({})).length, 1);
 });
 
 async function fixture(t, { inferenceFails = false } = {}) {

@@ -37,17 +37,24 @@ test("recommendations preserve exact Oracle text and escape untrusted text and U
   assert.ok(html.includes("&lt;script&gt;")); assert.ok(html.includes("&lt;img"));
   assert.ok(html.includes(ui.escapeHtml(payload.result.recommendation.card.oracle_text)));
 });
-test("commander selection asks one decision, while other formats never offer deck generation", () => {
-  assert.match(ui.selection("Teysa Karlov", "commander"), /One card, or a full deck/);
-  assert.match(ui.selection("Teysa Karlov", "commander"), /data-start-intent="build_deck"/);
-  assert.ok(!ui.selection("Teysa Karlov", "modern").includes('data-start-intent="build_deck"'));
-  assert.throws(() => ui.request("Teysa Karlov", "build_deck", "modern"), /Commander only/);
+test("every format offers one build action with budget and lands in the bot prompt", () => {
+  for (const format of ["commander", "modern", "standard", "pioneer", "pauper"]) {
+    const html = ui.selection("Teysa Karlov", format, { minimum: .12 });
+    assert.match(html, /data-build-confirm/); assert.ok(!html.includes("Find one card"));
+    assert.match(html, /value="0.12"/); assert.match(html, /\(minimum\)/);
+    assert.equal((html.match(/<input /g) || []).length, 2);
+    assert.ok(!html.includes("data-pick-partner"));
+    assert.equal(ui.request("Teysa Karlov", "build_deck", format).intent, "build_deck");
+  }
+  assert.match(ui.selection("Partner", "commander", { minimum: 1, canPartner: true }), /data-pick-partner/);
+  assert.match(ui.selection("Unpriced", "commander"), /data-build-confirm[^>]*disabled/);
   assert.deepEqual(ui.request("Teysa Karlov", "recommend_card", "commander"), { anchorName: "Teysa Karlov", intent: "recommend_card", format: "commander", message: "Give me a card that works well with Teysa Karlov." });
 });
 test("the entry screen removes redundant labels without removing functional controls", () => {
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
   for (const label of ["Drafting table", "THE COMMAND ZONE", "<h2>Deck workshop</h2>", "A legend. A plan. Ninety-nine cards.", "On the table"]) assert.ok(!html.includes(label), label);
-  for (const id of ["workshopTitle", "format", "maxPrice", "commanderSearch", "commanderSuggestions", "messageInput", "deckEditor", "exportButton"]) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ["workshopTitle", "format", "formatPicker", "commanderSearch", "commanderSuggestions", "messageInput", "deckEditor", "exportButton"]) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ["maxPrice", "deckConstraints", "partnerName", "totalBudget", "landCount"]) assert.ok(!html.includes(`id="${id}"`), id);
   assert.ok(html.indexOf('src="conversation.js') < html.indexOf('src="app.js'));
   assert.ok(html.indexOf('src="paths.js') < html.indexOf('src="access.js'));
 });

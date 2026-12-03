@@ -130,7 +130,7 @@ function pickerFixture(reply) {
   const scope = vm.createContext({ state, AbortController, encodeURIComponent, commanderTimer: 42,
     clearTimeout: timer => { cleared = timer === 42; }, autocompleteRequests: requests, $: node,
     cardSearchParameters: () => new URLSearchParams({ format: node("#format").value, purpose: node("#format").value === "commander" ? "commander" : "card" }),
-    apiFetch: reply, escapeHtml: value => value,
+    apiFetch: reply, escapeHtml: value => value, writeConstraints: value => { state.constraints = value; },
     messages: { querySelectorAll: () => [] }, document: { querySelector: () => ({ classList: { add() {} } }) },
     JankBotConversation: { selection: name => name },
     addMessage: (role, html) => { added.push({ role, html }); return { classList: { add() {} }, querySelector: () => null }; }

@@ -1,8 +1,10 @@
 # [Mana Scribe](https://tylergreaves.com/manascribe/)
 
-Mana Scribe is a Magic The Gathering card-search and Commander deck-building web app. The hosted version combines Scryfall's card catalog, free-tier Gemini, deterministic construction checks, and account-owned Firebase saves in a responsive deck workshop.
+Mana Scribe is a Magic The Gathering card-search and deck-building web app. The hosted version combines Scryfall's card catalog, free-tier Gemini, deterministic construction checks, and account-owned Firebase saves in a responsive deck workshop.
 
 The `codex/hostinger-cloud` deployment at `https://tylergreaves.com/manascribe/` runs on the existing Hostinger plan and Gemini's free tier, without laptop services. Firebase email/password and Google sign-in protect account-owned decks and searches. A private single-owner backend keeps sessions, jobs, and persistent quotas consistent across managed web workers. Node permissions, request validation, rate limits, and fail-closed inference remain enforced. See [deployment operations and verification](docs/hostinger-migration.md) for the current verification status.
+
+Hostinger releases use reviewed upload archives. Pushing this repository does not automatically publish website changes.
 
 [Open Mana Scribe](https://tylergreaves.com/manascribe/) | [Source](https://github.com/tgreaves72/ManaScribe) | [Report an issue](https://github.com/tgreaves72/ManaScribe/issues)
 
@@ -12,13 +14,15 @@ The site uses the existing hosting subscription without paid upgrades or Gemini 
 
 - Search cards with spelling correction, exact-name selection, and explicit ambiguity handling.
 - Filter suggestions by the selected format. The Commander picker only offers format-legal cards eligible to serve as a Commander.
-- Recommend synergistic cards or build a Commander deck around a selected Commander, subject to price and construction constraints.
+- Browse 100 format-specific popular cards, then build a 100-card Commander deck or 60-card Modern, Standard, Pioneer or Pauper mainboard subject to price and construction constraints.
+- Choose the compact white Format dropdown beside the heading, then set total purchase budget and lands directly in the bot prompt after selecting a card. The selected card's tracked price establishes the initial minimum, not the price of a complete deck.
+- Select a second Commander only through a gallery and search filtered to legal pairings, including reciprocal Partner with, generic Partner, Backgrounds, Friends forever and Doctor's companion.
 - Inspect card art, Oracle text, official rulings, estimated prices, mana curves, roles, and published combo prerequisites.
 - Edit, validate, import, and export deck lists. Review replacement proposals before applying them, with revision checks and undo/redo.
 - Save builds and searches to a verified account; review browser saves before importing without overwriting or truncating account data.
-- Use dedicated Chat, Deck, and Card views on mobile.
+- Use Chat and Deck views with inline card inspection on mobile.
 
-Try selecting **Teysa Karlov**, then choose a card recommendation or a full deck. Chat also accepts requests such as:
+Try selecting **Teysa Karlov**, adjust the total budget above the selected-card minimum, then choose **Build a deck**. Chat also accepts requests such as:
 
 ```text
 Give me a deck based around Teysa Karlov.
@@ -28,7 +32,9 @@ Build a Commander deck around Teysa Karlov under $75.
 
 See the [budget-constrained deck-building test](test/workspace.test.js) for a working construction example and the [local model benchmarks](docs/model-benchmark.md) for the measured model comparison.
 
-Deck generation supports Commander. Modern, Standard, Pioneer, and Pauper support format-aware card recommendations and deck validation, not generated complete decks.
+Constructed generation creates a legal 60-card mainboard with copy limits, mana sources, draw/removal coverage and budget checks. It does not generate a sideboard or certify tournament strength. Commander generation retains its separate 100-card rules and role requirements. Rankings and synergy scores are not a proof of optimal play.
+
+Accounts now use a 35-minute inactivity window rather than a fixed one-hour expiry. Trusted interaction sends a bounded same-origin, account-bound activity update; background polling does not extend a session. The restricted Hostinger owner renews Firebase ID tokens, rechecks revocation, and encrypts bounded session records in its existing private state directory so active logins survive application restarts. Renewal credentials never enter browser storage or public responses. Explicit sign-out removes the server session. Invalid or revoked credentials still fail closed.
 
 ## How It Works
 
@@ -83,13 +89,13 @@ npm run autostart:install
 npm run autostart:status
 ```
 
-Read [automatic hosting operations](docs/automatic-hosting.md) before installing, updating, pausing, or resuming the managed services. Reviewed source changes require explicit reinstallation; the live controller never executes an unreviewed working tree. Restarting ends server sessions but does not erase cloud saves or reset consumed quotas.
+Read [automatic hosting operations](docs/automatic-hosting.md) before installing, updating, pausing, or resuming the legacy laptop services. Reviewed source changes require explicit reinstallation; the controller never executes an unreviewed working tree. Those legacy restarts end their in-memory sessions without erasing cloud saves or resetting quotas. The current Hostinger deployment preserves encrypted sessions across restarts until inactivity or explicit sign-out.
 
 ## Security And Profiles
 
 The hosted profile uses verified Firebase identities and Secure, HttpOnly, SameSite=Strict session cookies. All web workers forward through one owner-only Unix socket, so accounts, cleared cookies, or worker changes cannot split the shared quota or job state. The Gemini key stays in Hostinger's private environment. Firebase web configuration contains public project identifiers, not administrator credentials. Web code cannot write application files, card snapshots, or configuration, and cannot spawn children or workers. Cloud failures remain visible errors, never browser-storage fallbacks.
 
-Firebase handles passwords in both hosted and optional native account profiles. The server verifies signed project-specific identities, verified email, permitted providers, and current account state before issuing a host-only HttpOnly, Secure, SameSite=Strict cookie. Sessions last at most one hour, with two sessions per account. Firestore independently enforces verified account ownership using the user's token, not an administrator credential.
+Firebase handles passwords in both hosted and optional native account profiles. The server verifies signed project-specific identities, verified email, permitted providers, and current account state before issuing a host-only HttpOnly, Secure, SameSite=Strict cookie. Sessions expire after 35 minutes of inactivity, with two sessions per account. Active sessions renew verified Firebase tokens without bypassing revocation checks. Firestore independently enforces verified account ownership using the user's token, not an administrator credential.
 
 In that account profile, each account owns its saved builds and search history. Conditional Firestore commits preserve update-time precision and reject conflicting edits. Missing first-use documents initialize an empty account workspace; missing databases, denied permissions, malformed data, and outages remain errors. Account saves confirm only after Firebase acknowledges the write, with no browser-storage fallback.
 
@@ -113,7 +119,7 @@ Hostinger prepares Scryfall data and concrete Commander Spellbook variants outsi
 
 Construction checks cover format legality, Commander eligibility and pairing, deck size, copy limits, color identity, basic land types, main-deck eligibility, and selected budget constraints. Supplementary objects and meld backs cannot occupy main-deck slots. Existing invalid drafts remain diagnostic context but cannot bypass validation when applying or saving edits.
 
-Legality follows the prepared catalog snapshot, whose date appears in the interface. Synergy ranking is heuristic, not a proof of the strongest or cheapest possible deck. Prices exclude shipping, tax, and retailer stock guarantees. Combo matches expose prerequisites and zones; card presence does not prove the combo can execute. Mana Scribe does not simulate the full game or certify Commander brackets.
+Legality follows the prepared catalog snapshot, with freshness metadata included in API results. Synergy ranking is heuristic, not a proof of the strongest or cheapest possible deck. Prices exclude shipping, tax, and retailer stock guarantees. Combo matches expose prerequisites and zones; card presence does not prove the combo can execute. Mana Scribe does not simulate the full game or certify Commander brackets.
 
 ## Verification
 
@@ -123,13 +129,13 @@ npm run evaluate
 npm run evaluate:llm -- --limit=3
 ```
 
-The December 1, 2026 account-restoration check passed **160 tests**. Coverage includes format-aware selection, construction rules, persistent quotas, separate-process routing, bounded relaying, Gemini validation, versioned sign-in assets, explicit import confirmation, duplicate/capacity handling, account-switch rejection, atomic imports, and failure behavior.
+The December 2, 2026 source passes **206 tests** on Node 24.17.0 and 24.22.3. Coverage includes format-aware galleries, legal partner selection, constructed and Commander rules, persistent quotas, account-owned deck editing/deletion, encrypted renewable sessions, restricted-runtime storage, bounded progress polling, Gemini validation, versioned sign-in assets, explicit imports, account-switch rejection, and failure behavior. Browser checks cover desktop, tablet, and 390/320-pixel mobile layouts, including the compact white Format dropdown beside the heading. See the [builder/session update](docs/builder-session-update.md) and [sign-in repair](docs/google-signin-repair.md) for deployment details and measured limitations.
 
 The prior no-sign-in Hostinger deployment completed real card and 100-card Commander deck requests, validated saved work after reload, rejected Sol Ring as a Commander, and confirmed stable repeated page loads. Its initial dataset published 36,405 cards, 83,990 paper printings, and 117,319 combo records. The account-enabled release is now current, its sign-in/create-account screens load, and `node scripts/smoke-cloud-accounts.js` passes live authentication and security-boundary checks without consuming inference allowance. Live verified-user login and imports still require user participation.
 
 The Firebase emulator integration check also passed confirmed two-document imports, repeated-import duplicate handling, stale-revision atomic rejection, and other-account denial against the unchanged rules. See [account verification](docs/account-access.md) for commands and the distinction between emulator checks and live verified-account testing.
 
-The optional LLM evaluation reports actual completed cases and timing, not a blanket accuracy claim. The small pinned model has known limitations with complex phrasing. See [model benchmarks](docs/model-benchmark.md). The Docker configuration remains an unverified alternative, not the tested account-enabled hosting route.
+The optional local Ollama evaluation reports actual completed cases and timing, not a blanket accuracy claim. Its small pinned model has known limitations with complex phrasing; the hosted site uses Gemini instead. See [model benchmarks](docs/model-benchmark.md). The Docker configuration remains an unverified alternative, not the tested account-enabled hosting route.
 
 ## Credits
 

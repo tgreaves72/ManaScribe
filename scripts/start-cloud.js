@@ -46,7 +46,8 @@ async function startCloud({ sourceDir = path.resolve(__dirname, "..") } = {}) {
   const firebase = firebaseConfig(JSON.parse(await fs.readFile(path.join(sourceDir, "firebase-web.json"), "utf8")));
   if (firebase.projectId !== "mana-scribe-fa204") throw new Error("The existing Mana Scribe Firebase project is required.");
   const coordinator = new CloudOwner({ stateDir, createOwner: async () => {
-    const demo = new AccountAccess({ config, usagePath, identity: new FirebaseIdentity(firebase), requireExisting: true }); await demo.initialize();
+    const demo = new AccountAccess({ config, usagePath, identity: new FirebaseIdentity(firebase), requireExisting: true,
+      sessionPath: path.join(stateDir, "account-sessions.enc"), sessionSecret: gateway.gatewaySecret }); await demo.initialize();
     const cloudWorkspace = new CloudWorkspace({ projectId: firebase.projectId });
     const ollama = new GeminiClient({ apiKey: process.env.GEMINI_API_KEY });
     const store = new PublishedCardStore({ snapshotRoot: path.join(PRIVATE_ROOT, "snapshots") });

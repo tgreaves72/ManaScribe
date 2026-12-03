@@ -9,9 +9,10 @@ New-Item -ItemType Directory -Path $backend, $gateway | Out-Null
 
 $sourceFiles = @('package.json')
 $assets = @('index.html', 'styles.css', 'app.js', 'storage.js', 'access.js', 'auth-provider.js', 'deck-io.js', 'conversation.js', 'paths.js', 'credits.txt',
-    'art-command-tower.jpg', 'card-teysa.jpg', 'card-yarok.jpg', 'card-niv.jpg')
-$assets += @('guest-access.js', 'guest-storage.js', 'workspace-import.js', 'account-import.js')
-$assets += @('send', 'log-out', 'download', 'pencil-line', 'plus', 'x', 'trash-2', 'check', 'layers', 'book-open', 'undo-2', 'redo-2', 'upload') | ForEach-Object { "icon-$_.svg" }
+    'art-command-tower.jpg', 'art-krenko-foundations.jpg', 'art-jace-lorwyn.jpg', 'card-teysa.jpg', 'card-yarok.jpg', 'card-niv.jpg', 'font-cinzel.ttf', 'font-cinzel-license.txt', 'icon-gem.svg')
+$assets += @('guest-access.js', 'guest-storage.js', 'workspace-import.js', 'account-import.js', 'deck-library.js', 'card-mechanics.js', 'request.js', 'emblem-jeweled-lotus.svg', 'art-ajani.jpg')
+$assets += Get-ChildItem -LiteralPath (Join-Path $root 'public/mana') -File -Filter '*.svg' | ForEach-Object { "mana/$($_.Name)" }
+$assets += @('send', 'log-out', 'download', 'pencil-line', 'plus', 'x', 'trash-2', 'check', 'layers', 'book-open', 'undo-2', 'redo-2', 'upload', 'sun', 'arrow-left', 'arrow-right', 'refresh-cw') | ForEach-Object { "icon-$_.svg" }
 $sourceFiles += $assets | ForEach-Object { "public/$_" }
 $sourceFiles += @('refresh-hostinger.sh') | ForEach-Object { "scripts/$_" }
 $manifest = @()

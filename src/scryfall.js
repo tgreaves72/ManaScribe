@@ -350,17 +350,22 @@ class CardStore {
     return index.resolve(name);
   }
 
-  candidates({ colorIdentity = [], format = "commander" } = {}) {
+  async candidates({ colorIdentity = [], format = "commander" } = {}, signal) {
+    if (signal?.aborted) throw Object.assign(new Error("Request canceled."), { status: 499 });
     const key = `${format}:${[...colorIdentity].sort().join("")}`;
     if (this.candidateCache.has(key)) return this.candidateCache.get(key);
     const allowedColors = new Set(colorIdentity);
-    const cards = this.cards.filter(card => {
-      if (mainDeckIssue(card)) return false;
-      if (format && card.legalities?.[format] !== "legal") return false;
-      if (card.games?.length && !card.games.includes("paper")) return false;
-      if (format === "commander" && commanderInclusionErrors(card, allowedColors).length) return false;
-      return (card.color_identity || []).every(color => allowedColors.has(color));
-    });
+    const catalog = this.cards, cards = [];
+    for (const [index, card] of catalog.entries()) {
+      if (index % 128 === 0) {
+        await new Promise(resolve => setImmediate(resolve));
+        if (signal?.aborted) throw Object.assign(new Error("Request canceled."), { status: 499 });
+      }
+      if (mainDeckIssue(card) || format && card.legalities?.[format] !== "legal" || card.games?.length && !card.games.includes("paper")) continue;
+      if (format === "commander" && commanderInclusionErrors(card, allowedColors).length) continue;
+      if ((card.color_identity || []).every(color => allowedColors.has(color))) cards.push(card);
+    }
+    if (this.cards !== catalog) throw Object.assign(new Error("The card catalog changed during selection. No result was saved."), { status: 503 });
     if (this.candidateCache.size >= 64) this.candidateCache.delete(this.candidateCache.keys().next().value);
     this.candidateCache.set(key, cards);
     return cards;

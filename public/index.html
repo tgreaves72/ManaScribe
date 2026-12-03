@@ -8,75 +8,36 @@
     <title>Mana Scribe</title>
     <link rel="stylesheet" href="styles.css?v=domain-1">
   </head>
-  <body data-auth-provider="auth-provider.js?v=accounts-1">
+  <body data-page="builder" data-auth-provider="auth-provider.js?v=accounts-1">
     <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon icon-layers"></span></span><div><h1>Mana Scribe</h1><p>Magic the Gathering Deck Builder</p></div></div>
       <img class="masthead-art" src="art-command-tower.jpg" alt="Command Tower artwork by Josu Solano" width="626" height="457">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><span class="icon icon-layers"></span></span><div><h1>Mana Scribe</h1><p>Magic The Gathering deck workshop</p></div></div>
       <div class="masthead-controls"><button id="demoSignOut" class="icon-button sign-out-button" type="button" aria-label="Sign out" title="Sign out of Mana Scribe" hidden><span class="icon icon-log-out" aria-hidden="true"></span><span>Sign out</span></button></div>
     </header>
+    <section id="deckLibrary" class="deck-library" aria-labelledby="libraryTitle" hidden>
+      <header class="deck-library-header"><div><h2 id="libraryTitle" tabindex="-1">Saved Decks</h2><p id="libraryAccount"></p></div><div class="library-actions"><button type="button" id="browserImportButton" class="browser-import-button" hidden><span class="icon icon-upload" aria-hidden="true"></span>Import browser saves</button><button type="button" id="libraryRefresh" class="icon-button" aria-label="Refresh saved decks" title="Refresh saved decks"><span class="icon icon-refresh-cw" aria-hidden="true"></span></button><button type="button" id="libraryStart" class="primary-command"><span class="icon icon-plus" aria-hidden="true"></span>Start Building</button></div></header>
+      <div class="library-filters"><input type="search" id="librarySearch" placeholder="Find a deck" aria-label="Find a saved deck" maxlength="240"><label>Format<select id="libraryFormat"><option value="all">All formats</option><option value="commander">Commander</option><option value="modern">Modern</option><option value="standard">Standard</option><option value="pioneer">Pioneer</option><option value="pauper">Pauper</option></select></label><span id="libraryCount" role="status"></span></div>
+      <p id="libraryStatus" role="status" aria-live="polite"></p><div id="deckBoxes" class="deck-box-grid"></div>
+    </section>
+    <div id="editorWorkspaceBar" class="editor-workspace-bar" hidden><button type="button" id="editorLibrary" class="icon-button" aria-label="Saved Decks" title="Saved Decks"><span class="icon icon-book-open" aria-hidden="true"></span></button><div class="editing-title"><h2 id="editingDeckTitle"></h2><span id="draftStatus" role="status" aria-live="polite"></span></div><button type="button" id="editorStart" class="icon-button" aria-label="Start Building" title="Start Building"><span class="icon icon-plus" aria-hidden="true"></span></button><button type="button" id="deleteDeck" class="danger-button" title="Delete this saved deck"><span class="icon icon-trash-2" aria-hidden="true"></span>Delete Deck?</button><button type="button" id="saveDeckDraft" class="primary-command" disabled><span class="icon icon-check" aria-hidden="true"></span>Save deck</button></div>
+    <div class="build-toolbar" id="buildToolbar">
+      <div class="build-commands"><button type="button" id="openDeckLibrary"><span class="icon icon-book-open" aria-hidden="true"></span>Saved Decks</button><button type="button" id="saveWorkspace" class="primary-command" title="Save current build to your account" disabled><span class="icon icon-check" aria-hidden="true"></span>Save Build</button></div>
+      <p id="cloudStatus" class="cloud-status" role="status" hidden></p>
+    </div>
     <nav class="workspace-tabs" aria-label="Workspace views" role="tablist">
       <button type="button" role="tab" aria-selected="true" data-view="chat">Chat</button>
       <button type="button" role="tab" aria-selected="false" data-view="deck">Deck</button>
-      <button type="button" role="tab" aria-selected="false" data-view="card">Card</button>
     </nav>
     <main class="shell">
-      <aside class="rail" aria-label="Saved builds">
-        <details class="library-drawer" id="libraryDrawer" open>
-        <summary aria-label="Saved builds and card data" title="Saved builds and card data"><span class="icon icon-book-open" aria-hidden="true"></span><span class="library-label">Saved builds</span></summary>
-        <div class="library-content">
-        <button class="sync-button" id="syncButton" type="button" hidden>
-          <span class="icon">R</span>
-          <span>Refresh Scryfall</span>
-        </button>
-        <button class="model-button" id="pullModelButton" type="button" hidden>
-          <span class="icon">M</span>
-          <span>Pull Ollama Model</span>
-        </button>
-
-        <section>
-          <h2>Saved builds</h2>
-          <div class="cloud-controls"><button type="button" id="refreshWorkspace" title="Refresh account data">Refresh</button><button type="button" id="saveWorkspace" title="Save current build to your account">Save build</button></div>
-          <button type="button" id="browserImportButton" class="browser-import-button" hidden><span class="icon icon-upload" aria-hidden="true"></span>Import browser saves</button>
-          <p id="cloudStatus" class="cloud-status" role="status">Connecting to your account...</p>
-          <div class="history" id="history"></div>
-        </section>
-        <section><h2>Recent searches</h2><div id="searchHistory" class="history"></div></section>
-
-        <section class="status-card">
-          <h2>Card data</h2>
-          <dl>
-            <div>
-              <dt>Cards</dt>
-              <dd id="cardCount">...</dd>
-            </div>
-            <div>
-              <dt>Updated</dt>
-              <dd id="updatedAt">...</dd>
-            </div>
-            <div>
-              <dt>Model</dt>
-              <dd id="modelName">...</dd>
-            </div>
-            <div>
-              <dt>AI service</dt>
-              <dd id="ollamaStatus">...</dd>
-            </div>
-          </dl>
-        </section>
-        <a class="art-credit" href="credits.txt" target="_blank" rel="noopener noreferrer">Card art &amp; credits</a>
-        </div>
-        </details>
-      </aside>
-
       <section class="chat-panel" aria-label="Chat">
         <div class="chat-top">
           <div class="workshop-heading">
             <h2 id="workshopTitle">Choose your Commander</h2>
             <div class="chosen-anchor" id="chosenAnchor" hidden><button type="button" id="changeAnchor" class="icon-button" aria-label="Choose a different card" title="Choose a different card"><span class="icon icon-pencil-line" aria-hidden="true"></span></button></div>
           </div>
-          <div class="selectors">
-            <label>
-              <span>Format</span>
+          <div class="selectors" id="formatPicker">
+            <label class="format-picker">
+              <span class="sr-only">Format</span>
               <select id="format">
                 <option value="commander">Commander</option>
                 <option value="modern">Modern</option>
@@ -85,30 +46,19 @@
                 <option value="pauper">Pauper</option>
               </select>
             </label>
-            <label>
-              <span>Per-card limit ($)</span>
-              <input id="maxPrice" type="number" min="0.25" max="50" step="0.01" value="10" form="chatForm" required>
-            </label>
           </div>
         </div>
-        <details class="constraint-bar" id="deckConstraints" hidden>
-          <summary>Deck constraints <span id="constraintSummary">37 lands &middot; no total limit</span></summary>
-          <div class="constraint-fields">
-            <label>Total purchase budget ($)<input id="totalBudget" type="number" min="1" max="10000" step="0.01" form="chatForm"></label>
-            <label>Lands<input id="landCount" type="number" min="20" max="48" value="37" form="chatForm" required></label>
-            <label>Second commander<input id="partnerName" type="text" maxlength="160" autocomplete="off"></label>
-          </div>
-        </details>
 
         <div class="messages" id="messages" role="log" aria-label="Conversation" aria-live="polite">
           <section class="opening" id="opening">
+            <button type="button" id="cancelPartnerPicker" class="partner-back" hidden><span class="icon icon-arrow-left" aria-hidden="true"></span>Back to your Commander</button>
             <div class="commander-search"><label class="sr-only" id="commanderSearchLabel" for="commanderSearch">Search legal Commanders</label><input id="commanderSearch" type="search" placeholder="Search legal Commanders" maxlength="160" autocomplete="off" aria-autocomplete="list" aria-controls="commanderSuggestions" aria-describedby="anchorError"><div id="commanderSuggestions" class="commander-suggestions" aria-label="Eligible card suggestions"></div><p id="anchorError" role="status" aria-live="polite"></p></div>
-            <h3 class="sr-only">Commander examples</h3>
-            <div class="commander-gallery" id="commanderExamples">
-              <button type="button" class="commander-choice" data-commander="Teysa Karlov" aria-label="Choose Teysa Karlov"><img src="card-teysa.jpg" alt="" width="488" height="680"><span>Teysa Karlov</span><small>Death &amp; sacrifice</small></button>
-              <button type="button" class="commander-choice" data-commander="Yarok, the Desecrated" aria-label="Choose Yarok, the Desecrated"><img src="card-yarok.jpg" alt="" width="488" height="680"><span>Yarok</span><small>Enter-the-battlefield value</small></button>
-              <button type="button" class="commander-choice" data-commander="Niv-Mizzet, Parun" aria-label="Choose Niv-Mizzet, Parun"><img src="card-niv.jpg" alt="" width="488" height="680"><span>Niv-Mizzet</span><small>Draw &amp; spells</small></button>
-            </div>
+            <section id="commanderExamples" class="commander-browser" aria-labelledby="commanderGalleryTitle">
+              <div class="commander-browser-heading"><h3 id="commanderGalleryTitle">Popular Commanders</h3><a id="gallerySource" href="https://edhrec.com/commanders" target="_blank" rel="noopener noreferrer">EDHREC rankings</a></div>
+              <nav id="commanderPagination" class="commander-pagination" aria-label="Commander pages"></nav>
+              <p id="commanderGalleryStatus" role="status" aria-live="polite"></p><button type="button" id="retryCommanderGallery" class="gallery-retry" hidden><span class="icon icon-refresh-cw" aria-hidden="true"></span>Retry</button>
+              <div class="commander-gallery" id="commanderGallery"></div>
+            </section>
           </section>
         </div>
 
@@ -124,7 +74,7 @@
         </form>
       </section>
 
-      <aside class="inspector" aria-label="Deck inspector">
+      <aside class="card-preview" aria-label="Selected card" id="cardPreview">
         <div class="selected-card-panel">
         <div class="hero-card" id="heroCard">
           <div class="empty-card-slot"><span class="icon icon-layers" aria-hidden="true"></span></div>
@@ -132,16 +82,15 @@
             <h2>No card selected</h2>
           </div>
         </div>
-        <div id="cardEvidence" class="card-evidence"></div>
         <div class="card-options">
           <label><input id="lockSelected" type="checkbox" disabled>Lock in deck</label>
           <label><input id="excludeSelected" type="checkbox" disabled>Exclude from proposals</label>
-          <label>Owned quantity<input id="ownedQuantity" type="number" min="0" max="100" value="0" disabled></label>
-          <button type="button" id="explainSelected" disabled>Explain choice</button>
-          <button type="button" id="replaceSelected" disabled>Find replacement</button>
+          <button type="button" id="explainSelected" class="blue-action" disabled><span class="icon icon-book-open" aria-hidden="true"></span>Explain choice</button>
         </div>
         </div>
 
+      </aside>
+      <aside class="inspector" aria-label="Deck inspector">
         <section class="metrics">
           <div>
             <span id="totalPrice">$0</span>
@@ -156,11 +105,11 @@
             <p>Cards</p>
           </div>
           <div>
-            <span id="validity">...</span>
-            <p>Validation</p>
+            <span id="validity" class="validation-badge pending" role="img" aria-label="Deck not checked" title="Deck not checked"><span class="icon icon-check" aria-hidden="true"></span></span>
+            <p>Valid</p>
           </div>
         </section>
-        <div id="priceCoverage" class="price-coverage"></div>
+        <p id="priceCoverage" class="price-coverage" role="status" hidden></p>
         <details class="deck-analysis"><summary>Deck analysis</summary><div id="deckHealth"></div></details>
 
         <section class="chart-section">
@@ -181,13 +130,19 @@
           <h2 id="deckSectionTitle">Decklist</h2>
           <div class="deck-controls">
             <input id="deckFilter" type="search" aria-label="Filter deck cards" placeholder="Find a name, role or type">
-            <label>Sort<select id="deckSort"><option value="score">Synergy</option><option value="name">Name</option><option value="price">Price</option><option value="mana">Mana value</option></select></label>
-            <label>Group<select id="deckGroup"><option value="type">Card type</option><option value="role">Role</option><option value="none">None</option></select></label>
+            <label class="blue-control"><span>Sort</span><select id="deckSort"><option value="score">Synergy</option><option value="name">Name</option><option value="price">Price</option><option value="mana" selected>Mana value</option></select></label>
+            <label class="blue-control"><span>Group</span><select id="deckGroup"><option value="type">Card type</option><option value="role">Role</option><option value="none">None</option></select></label>
           </div>
+          <div class="draft-add" id="draftAdd" hidden><label class="sr-only" for="draftAddInput">Add a format-legal card</label><input type="search" id="draftAddInput" placeholder="Add a card" maxlength="160" autocomplete="off" aria-autocomplete="list" aria-controls="draftAddSuggestions"><button type="button" id="draftAddButton" class="icon-button" aria-label="Add card" title="Add card"><span class="icon icon-plus" aria-hidden="true"></span></button><div id="draftAddSuggestions" class="suggestions"></div></div>
+          <details id="draftIssues" class="draft-issues" hidden><summary>Deck validation</summary><button type="button" id="checkDeckDraft"><span class="icon icon-check" aria-hidden="true"></span>Check deck</button><ul></ul></details>
           <div class="decklist" id="decklist"></div>
         </section>
       </aside>
     </main>
+    <dialog id="renameDeckDialog" class="rename-deck-dialog" aria-labelledby="renameDeckTitle"><form id="renameDeckForm"><h2 id="renameDeckTitle">Rename deck</h2><label for="deckTitleInput">Deck name</label><input type="text" id="deckTitleInput" maxlength="240" required><p id="renameDeckError" role="alert" class="invalid-text"></p><footer><button type="button" id="cancelRenameDeck">Cancel</button><button type="submit" class="primary-command">Save name</button></footer></form></dialog>
+    <dialog id="leaveDeckDialog" class="rename-deck-dialog" aria-labelledby="leaveDeckTitle"><h2 id="leaveDeckTitle">Leave unsaved changes?</h2><p>Your saved deck will stay unchanged.</p><footer><button type="button" id="keepEditing">Keep editing</button><button type="button" id="leaveWithoutSaving">Discard changes</button></footer></dialog>
+    <dialog id="deleteDeckDialog" class="rename-deck-dialog" aria-labelledby="deleteDeckTitle" aria-describedby="deleteDeckDescription"><h2 id="deleteDeckTitle">Are you sure?</h2><p id="deleteDeckDescription">Delete <strong id="deleteDeckName"></strong> from your account? This cannot be undone.</p><p id="deleteDeckError" role="alert"></p><footer><button type="button" id="cancelDeleteDeck" autofocus>Cancel</button><button type="button" id="confirmDeleteDeck" class="danger-button"><span class="icon icon-trash-2" aria-hidden="true"></span>Delete deck</button></footer></dialog>
+    <section id="mechanicPopover" class="mechanic-popover" popover="auto" role="dialog" aria-labelledby="mechanicTitle"><header><h2 id="mechanicTitle"></h2><button type="button" id="closeMechanic" class="icon-button" aria-label="Close mechanic explanation" title="Close explanation"><span class="icon icon-x" aria-hidden="true"></span></button></header><p id="mechanicDescription"></p></section>
     <p class="sr-only" id="requestStatus" role="status" aria-live="polite" aria-atomic="true"></p>
     <dialog class="editor-dialog proposal-dialog" id="proposalDialog" aria-labelledby="proposalTitle">
       <div class="proposal-shell"><header><h2 id="proposalTitle">Review deck changes</h2><button type="button" id="closeProposal" class="icon-button" aria-label="Close proposal" title="Close proposal"><span class="icon icon-x" aria-hidden="true"></span></button></header>
@@ -223,8 +178,7 @@
             <p>Total</p>
           </div>
           <div>
-            <span id="editorStatus">Unchecked</span>
-            <p>Validation</p>
+            <span id="editorStatus" class="validation-badge pending" role="img" aria-label="Deck not checked"><span class="icon icon-check" aria-hidden="true"></span></span>
           </div>
         </section>
 
@@ -265,9 +219,15 @@
     </dialog>
     <dialog class="access-dialog" id="demoAccess" aria-labelledby="demoAccessTitle">
       <div class="auth-scene">
-        <div class="auth-content">
-          <a class="auth-brand" href="." aria-label="Mana Scribe home"><span class="icon icon-book-open" aria-hidden="true"></span>Mana Scribe</a>
-          <h2 id="demoAccessTitle">Sign in</h2>
+        <div class="auth-backdrop" aria-hidden="true">
+          <img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457">
+          <img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457">
+          <img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457">
+          <img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457"><img src="art-command-tower.jpg" alt="" width="626" height="457">
+        </div>
+        <div class="auth-content" id="authContent">
+          <div class="auth-brand"><span class="auth-brand-name">Mana Scribe</span><span class="mana-emblem" aria-hidden="true"><img class="auth-lotus" src="emblem-jeweled-lotus.svg" width="96" height="78" alt=""></span></div>
+          <h2 id="demoAccessTitle" tabindex="-1" autofocus>Sign in</h2>
           <div class="auth-modes" aria-label="Account access"><button type="button" data-auth-mode="signin" aria-pressed="true">Sign in</button><button type="button" data-auth-mode="signup" aria-pressed="false">Create account</button></div>
           <button type="button" id="authGoogle" class="auth-google">Continue with Google</button>
           <div class="auth-divider" id="authDivider"><span>or</span></div>
@@ -285,11 +245,19 @@
           <p class="auth-privacy" id="inferencePrivacy" hidden>Chat requests and selected card/deck context go to Google's free Gemini API and may be used to improve Google's products. Do not include personal or confidential information.</p>
           <a class="auth-credits" href="credits.txt" target="_blank" rel="noopener noreferrer">Art &amp; credits</a>
         </div>
+        <section class="welcome-content" id="welcomeContent" aria-labelledby="welcomeTitle" hidden>
+          <h2 id="welcomeTitle" tabindex="-1"></h2>
+          <div class="welcome-actions">
+            <button type="button" class="welcome-choice welcome-build" id="welcomeBuild"><img src="art-krenko-foundations.jpg" alt="" width="626" height="457" decoding="async"><span>Start Building<span class="icon icon-send" aria-hidden="true"></span></span></button>
+            <button type="button" class="welcome-choice welcome-decks" id="welcomeDecks" hidden><img src="art-jace-lorwyn.jpg" alt="" width="626" height="489" decoding="async"><span>Saved Decks<span class="icon icon-layers" aria-hidden="true"></span></span></button>
+          </div>
+          <a class="auth-credits" href="credits.txt" target="_blank" rel="noopener noreferrer">Art &amp; credits</a>
+        </section>
       </div>
     </dialog>
     <dialog class="access-dialog" id="signOutDialog" aria-labelledby="signOutTitle" aria-describedby="signOutDescription">
       <h2 id="signOutTitle">Sign out of Mana Scribe?</h2>
-      <p id="signOutDescription">You will need to sign in again to return. Your saved decks and searches remain in your account.</p>
+      <p id="signOutDescription">You will need to sign in again to return. Your saved decks and searches remain in your account. Unsaved deck edits will be discarded.</p>
       <p id="signOutError" class="invalid-text" role="alert"></p>
       <div class="sign-out-actions">
         <button id="cancelSignOut" type="button" autofocus>Cancel</button>
@@ -297,12 +265,15 @@
       </div>
     </dialog>
     <script src="paths.js?v=domain-1"></script>
+    <script src="request.js?v=workspace-1"></script>
     <script src="access.js?v=domain-1"></script>
     <script src="storage.js?v=domain-1"></script>
     <script src="workspace-import.js?v=accounts-1"></script>
     <script src="account-import.js?v=accounts-1"></script>
     <script src="deck-io.js?v=workshop-11"></script>
     <script src="conversation.js?v=commander-12"></script>
+    <script src="deck-library.js?v=library-1"></script>
+    <script src="card-mechanics.js?v=mechanics-1"></script>
     <script src="app.js?v=domain-1"></script>
   </body>
 </html>

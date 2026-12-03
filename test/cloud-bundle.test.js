@@ -31,7 +31,7 @@ test("public deployment versions every executable asset and never reintroduces a
   const root = path.resolve(__dirname, "../.runtime");
   const output = await fs.mkdtemp(path.join(root, "asset-test-"));
   t.after(async () => { assert.ok(path.resolve(output).startsWith(root + path.sep)); await fs.rm(output, { recursive: true, force: true }); });
-  for (const name of ["index.html", "styles.css", "paths.js", "guest-access.js", "guest-storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "app.js"]) {
+  for (const name of ["index.html", "styles.css", "paths.js", "request.js", "card-mechanics.js", "guest-access.js", "guest-storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "deck-library.js", "app.js"]) {
     await fs.copyFile(path.join(__dirname, "../public", name), path.join(output, name));
   }
   await versionAssets(output, { mode: "public" });
@@ -50,7 +50,7 @@ test("public deployment versions every executable asset and never reintroduces a
 test("account deployment versions sign-in, import and provider assets without guest substitution", async t => {
   const root = path.resolve(__dirname, "../.runtime"), output = await fs.mkdtemp(path.join(root, "account-assets-"));
   t.after(() => fs.rm(output, { recursive: true, force: true }));
-  for (const name of ["index.html", "styles.css", "paths.js", "access.js", "storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "app.js"]) await fs.copyFile(path.join(__dirname, "../public", name), path.join(output, name));
+  for (const name of ["index.html", "styles.css", "paths.js", "request.js", "card-mechanics.js", "access.js", "storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "deck-library.js", "app.js"]) await fs.copyFile(path.join(__dirname, "../public", name), path.join(output, name));
   await versionAssets(output);
   const html = await fs.readFile(path.join(output, "index.html"), "utf8");
   for (const name of ["access", "storage", "account-import", "workspace-import"]) assert.match(html, new RegExp(`src="${name}\\.js\\?v=[a-f0-9]{16}"`));

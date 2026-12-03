@@ -44,7 +44,8 @@ class CloudWorkspace {
   async request(url, session, options = {}) {
     let response, data;
     try {
-      response = await this.fetch(url, { ...options, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.providerToken}` }, redirect: "error", signal: AbortSignal.timeout(10000) });
+      const deadline = AbortSignal.timeout(10000);
+      response = await this.fetch(url, { ...options, headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.providerToken}` }, redirect: "error", signal: session.requestSignal ? AbortSignal.any([session.requestSignal, deadline]) : deadline });
       const chunks = []; let size = 0;
       for await (const chunk of response.body) { size += chunk.length; if (size > 400_000) throw new Error("Oversized workspace response"); chunks.push(Buffer.from(chunk)); }
       data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -93,7 +94,8 @@ class CloudWorkspace {
   }
   async previewImport(session, incoming) {
     const history = historyEntries(incoming.history), search = searches(incoming.searches);
-    const current = { history: await this.read(session, "history"), searches: await this.read(session, "searches") };
+    const [savedHistory, savedSearches] = await Promise.all([this.read(session, "history"), this.read(session, "searches")]);
+    const current = { history: savedHistory, searches: savedSearches };
     try {
       const builds = merge(current.history.entries, history, "history", randomUUID);
       const recent = merge(current.searches.entries, search, "searches", randomUUID);

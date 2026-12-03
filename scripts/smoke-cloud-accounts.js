@@ -9,20 +9,21 @@ async function main() {
   const page = await request("/"); assert.equal(page.status, 200);
   const html = await page.text();
   assert.ok(html.includes('id="demoAccess"'));
-  for (const asset of ["access", "storage", "workspace-import", "account-import", "app"]) assert.match(html, new RegExp(`src="${asset}\\.js\\?v=[a-f0-9]{16}"`));
+  for (const asset of ["request", "access", "storage", "workspace-import", "account-import", "deck-library", "card-mechanics", "app"]) assert.match(html, new RegExp(`src="${asset}\\.js\\?v=[a-f0-9]{16}"`));
   assert.ok(!html.includes('src="guest-'));
   assert.match(page.headers.get("content-security-policy"), /https:\/\/mana-scribe-fa204\.firebaseapp\.com/);
   const sessionReply = await request("/api/session"), session = await sessionReply.json();
   assert.equal(session.mode, "accounts"); assert.equal(session.authenticated, false); assert.equal(session.configured, true);
+  assert.equal(session.idleMs, 35 * 60_000);
   assert.equal(sessionReply.headers.get("set-cookie"), null);
   const config = firebaseConfig(await (await request("/api/auth/config")).json());
   assert.equal(config.projectId, "mana-scribe-fa204");
-  for (const route of ["/api/workspace", "/api/health", "/api/ready", "/api/autocomplete?q=Teysa&format=commander&purpose=commander", "/api/jobs/not-owned", "/api/sync"]) {
+  for (const route of ["/api/workspace", "/api/workspace/library", "/api/commanders?page=1", "/api/gallery?format=modern&page=1", "/api/gallery?format=commander&page=1&partnerFor=Rograkh%2C%20Son%20of%20Rohgahh", "/api/health", "/api/ready", "/api/autocomplete?q=Teysa&format=commander&purpose=commander", "/api/jobs/not-owned", "/api/sync"]) {
     const response = await request(route);
     assert.equal(response.status, route === "/api/sync" ? 404 : 401, route); await response.body?.cancel();
   }
   const post = (path, body, from = origin) => request(path, { method: "POST", headers: { Origin: from, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  for (const route of ["/api/workspace/import/preview", "/api/workspace/import/commit", "/api/chat"]) {
+  for (const route of ["/api/workspace/import/preview", "/api/workspace/import/commit", "/api/workspace/deck", "/api/workspace/deck/title", "/api/workspace/deck/delete", "/api/auth/activity", "/api/chat"]) {
     const response = await post(route, {}); assert.equal(response.status, 401, route); await response.body?.cancel();
   }
   assert.equal((await post("/api/auth/session", { idToken: "not-a-token" }, "https://attacker.example")).status, 403);

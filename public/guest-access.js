@@ -3,9 +3,8 @@ const JankBotAccess = (() => {
   const shell = document.querySelector(".shell"); shell.inert = true;
   document.querySelector("#demoSignOut").hidden = true;
   const privacy = document.querySelector("#inferencePrivacy");
-  if (privacy) { privacy.hidden = false; document.querySelector(".library-content").append(privacy); }
+  if (privacy) { privacy.hidden = false; document.querySelector(".build-toolbar").append(privacy); }
   document.querySelector("#demoAccess").remove(); document.querySelector("#signOutDialog").remove();
-  document.querySelector("#refreshWorkspace").title = "Reload saved builds from this browser";
   document.querySelector("#saveWorkspace").title = "Save the current build in this browser";
   if (location.hash.startsWith("#demo=")) history.replaceState(null, "", location.pathname + location.search);
   async function ensure() {

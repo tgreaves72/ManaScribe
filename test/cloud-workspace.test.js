@@ -31,6 +31,31 @@ function service() {
 }
 const session = uid => ({ uid, id: digest(uid), providerToken: `token-${uid}` });
 
+test("workspace operations inherit their request deadline and fail closed without retry", async () => {
+  const controller = new AbortController(); controller.abort(); let calls = 0;
+  const cloud = new CloudWorkspace({ projectId: "test-mana-scribe", fetchImpl: async (url, options) => {
+    calls++; assert.equal(options.signal.aborted, true); throw options.signal.reason;
+  } });
+  await assert.rejects(cloud.read({ ...session("alice"), requestSignal: controller.signal }, "history"), { status: 503 });
+  assert.equal(calls, 1);
+});
+
+test("initial workspace reads run together under one account-bound request deadline", async t => {
+  let active = 0, maximum = 0; const signals = [];
+  const cloudWorkspace = { read: async (account, kind) => {
+    assert.equal(account.uid, "alice"); signals.push(account.requestSignal); maximum = Math.max(maximum, ++active);
+    await new Promise(resolve => setTimeout(resolve, 20)); active--;
+    return { entries: [], version: null };
+  } };
+  const demo = { mode: "accounts", isHost: () => false, require: () => session("alice") };
+  const app = createApp({ demo, cloudWorkspace, production: true, store: {}, ollama: {} });
+  app.server.listen(0, "127.0.0.1"); await once(app.server, "listening");
+  t.after(() => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); }));
+  const response = await fetch(`http://127.0.0.1:${app.server.address().port}/api/workspace`, { headers: { "X-ManaScribe-Account": digest("alice") } });
+  assert.equal(response.status, 200); await response.body.cancel(); assert.equal(maximum, 2);
+  assert.ok(signals[0] instanceof AbortSignal); assert.equal(signals[0], signals[1]);
+});
+
 test("cloud decks and searches follow the verified account across browsers, never browser IDs", async () => {
   const { cloud, calls } = service();
   const alice = session("alice"), bob = session("bob");

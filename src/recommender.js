@@ -1,10 +1,15 @@
 const { normalizeName } = require("./card-names");
 const { features, roles, interactions } = require("./features");
-const { isLand, isBasic, mainDeckIssue, commanderInclusionErrors, copyLimit, eligibleCommander, canPair, validateCommanderDeck } = require("./deck-rules");
+const { isLand, isBasic, mainDeckIssue, commanderInclusionErrors, copyLimit, eligibleCommander, canPair, validateCommanderDeck, validateConstructedDeck, selectionIssue } = require("./deck-rules");
 const { constraintsInput, priceStats } = require("./constraints");
 const TARGETS = { ramp: 10, draw: 10, removal: 8, wipe: 2, protection: 3, recursion: 3, finisher: 2 };
 const MINIMUMS = { ramp: 6, draw: 6, removal: 5 };
+const CONSTRUCTED_MINIMUMS = { draw: 3, removal: 4 };
 const CURVE_TARGET = { 0: 2, 1: 10, 2: 17, 3: 14, 4: 10, 5: 5, 6: 3, 7: 2 };
+async function checkpoint(signal) {
+  await new Promise(resolve => setImmediate(resolve));
+  if (signal?.aborted) { const error = new Error("Request canceled."); error.status = 499; throw error; }
+}
 function fail(message) { const error = new Error(message); error.status = 422; throw error; }
 function ownedCount(card, constraints) { return Object.entries(constraints.owned || {}).find(([name]) => normalizeName(name) === normalizeName(card.name))?.[1] || 0; }
 function scoreCard(anchor, card, constraints = {}) {
@@ -17,22 +22,27 @@ function scoreCard(anchor, card, constraints = {}) {
     + (card.cmc <= 2 ? .1 : card.cmc <= 4 ? .075 : .035) + (card.edhrec_rank ? Math.max(0, 1 - Math.log10(card.edhrec_rank) / 5) : .35) * .05;
   return { card, roles: r, score, synergy, priceScore, reasons: links.map(link => link.reason).concat(roleFit ? [`fills ${r.filter(role => Object.hasOwn(TARGETS, role)).join(", ")}`] : []).slice(0, 4), evidence: features(card).evidence };
 }
-async function rankedPool({ anchor, store, constraints }) {
+async function rankedPool({ anchor, store, constraints, signal }) {
   const excluded = new Set(constraints.excluded.map(normalizeName));
-  return store.candidates({ format: constraints.format || "commander", colorIdentity: constraints.colorIdentity || anchor.color_identity || [] })
-    .filter(card => !mainDeckIssue(card) && ((constraints.format || "commander") !== "commander" || !commanderInclusionErrors(card, constraints.colorIdentity || anchor.color_identity || []).length))
-    .filter(card => !excluded.has(normalizeName(card.name)) && (ownedCount(card, constraints) > 0 || card.cheapest_usd != null && card.cheapest_usd <= constraints.maxPrice))
-    .map(card => scoreCard(anchor, card, constraints)).filter(Boolean).sort((a, b) => b.score - a.score || a.card.name.localeCompare(b.card.name));
+  const candidates = await store.candidates({ format: constraints.format || "commander", colorIdentity: constraints.colorIdentity || anchor.color_identity || [] }, signal), ranked = [];
+  // Bounded batches keep progress polling and cancellation responsive during scoring.
+  for (const [index, card] of candidates.entries()) {
+    if (index % 128 === 0) await checkpoint(signal);
+    if (mainDeckIssue(card) || (constraints.format || "commander") === "commander" && commanderInclusionErrors(card, constraints.colorIdentity || anchor.color_identity || []).length) continue;
+    if (excluded.has(normalizeName(card.name)) || !(ownedCount(card, constraints) > 0 || card.cheapest_usd != null && card.cheapest_usd <= constraints.maxPrice)) continue;
+    const item = scoreCard(anchor, card, constraints); if (item) ranked.push(item);
+  }
+  return ranked.sort((a, b) => b.score - a.score || a.card.name.localeCompare(b.card.name));
 }
-async function recommendCard({ anchor, store, constraints: input = {} }) {
+async function recommendCard({ anchor, store, constraints: input = {}, signal }) {
   const constraints = { ...constraintsInput(input), format: input.format };
-  let ranked = await rankedPool({ anchor, store, constraints });
+  let ranked = await rankedPool({ anchor, store, constraints, signal });
   if (constraints.totalBudget !== null) ranked = ranked.filter(item => ownedCount(item.card, constraints) > 0 || item.card.cheapest_usd <= constraints.totalBudget);
   if (input.replaceRole) ranked = ranked.filter(item => item.roles.includes(input.replaceRole));
   if (input.inDeck) { const used = new Set(input.inDeck.map(normalizeName)); ranked = ranked.filter(item => !used.has(normalizeName(item.card.name))); }
   return { kind: "single_card", recommendation: ranked[0], alternatives: ranked.slice(1, 6), evaluated: ranked.length, constraints };
 }
-function deckStats(items, constraints = {}) {
+function deckStats(items, constraints = {}, format = constraints.format || "commander") {
   const curve = {}, roleCounts = {}, sources = {}, demand = {};
   for (const item of items) {
     const r = roles(item.card);
@@ -42,10 +52,11 @@ function deckStats(items, constraints = {}) {
     } else for (const color of item.card.produced_mana || item.card.color_identity || []) sources[color] = (sources[color] || 0) + 1;
     if (!item.roles?.includes("commander")) for (const role of r) roleCounts[role] = (roleCounts[role] || 0) + 1;
   }
-  const deficits = Object.entries(MINIMUMS).filter(([role, target]) => (roleCounts[role] || 0) < target).map(([role, target]) => `${role}: ${(roleCounts[role] || 0)} / ${target} minimum`);
-  return { ...priceStats(items, constraints), curve, roleCounts, mana: { sources, weightedDemand: demand, landCount: items.filter(item => isLand(item.card)).length, note: "Source counts and weighted mana symbols, not a casting-probability simulation" }, quality: { ok: !deficits.length, errors: deficits, targets: TARGETS }, curveTarget: CURVE_TARGET };
+  const minima = format === "commander" ? MINIMUMS : CONSTRUCTED_MINIMUMS;
+  const deficits = Object.entries(minima).filter(([role, target]) => (roleCounts[role] || 0) < target).map(([role, target]) => `${role}: ${(roleCounts[role] || 0)} / ${target} minimum`);
+  return { ...priceStats(items, constraints), curve, roleCounts, mana: { sources, weightedDemand: demand, landCount: items.filter(item => isLand(item.card)).length, note: "Source counts and weighted mana symbols, not a casting-probability simulation" }, quality: { ok: !deficits.length, errors: deficits, targets: format === "commander" ? TARGETS : CONSTRUCTED_MINIMUMS }, curveTarget: CURVE_TARGET };
 }
-async function buildCommanderDeck({ commander, store, constraints: input = {} }) {
+async function buildCommanderDeck({ commander, store, constraints: input = {}, signal }) {
   const constraints = constraintsInput(input), commanders = [commander];
   if (constraints.partner) {
     const partner = await store.resolveCard(constraints.partner);
@@ -54,7 +65,7 @@ async function buildCommanderDeck({ commander, store, constraints: input = {} })
   }
   if (!eligibleCommander(commander)) fail(`${commander.name} is not a legal commander candidate.`);
   const colorIdentity = [...new Set(commanders.flatMap(card => card.color_identity || []))];
-  const ranked = await rankedPool({ anchor: commander, store, constraints: { ...constraints, colorIdentity, format: "commander" } });
+  const ranked = await rankedPool({ anchor: commander, store, constraints: { ...constraints, colorIdentity, format: "commander" }, signal });
   const excluded = new Set(constraints.excluded.map(normalizeName));
   if (commanders.some(card => excluded.has(normalizeName(card.name)))) fail("A commander cannot also be excluded.");
   const deck = commanders.map(card => ({ card, roles: ["commander"], score: 1, reasons: ["commander"], evidence: features(card).evidence }));
@@ -81,9 +92,11 @@ async function buildCommanderDeck({ commander, store, constraints: input = {} })
   const spells = () => deck.filter(item => !isLand(item.card)).length;
   const countRole = role => deck.filter(item => !item.roles.includes("commander") && !isLand(item.card) && item.roles.includes(role)).length;
   for (const [role, target] of Object.entries(TARGETS)) while (countRole(role) < target && spells() < spellSlots) {
+    await checkpoint(signal);
     const candidate = nonlands.find(item => available(item) && item.roles.includes(role)); if (!candidate) break; add(candidate);
   }
   while (spells() < spellSlots) {
+    await checkpoint(signal);
     const curve = {};
     for (const item of deck.filter(item => !isLand(item.card))) { const key = Math.min(7, Math.floor(item.card.cmc || 0)); curve[key] = (curve[key] || 0) + 1; }
     const candidate = nonlands.filter(available).map(item => ({ item, score: item.score + Math.max(-.15, Math.min(.15, ((CURVE_TARGET[Math.min(7, Math.floor(item.card.cmc || 0))] || 0) - (curve[Math.min(7, Math.floor(item.card.cmc || 0))] || 0)) * .015)) })).sort((a, b) => b.score - a.score)[0]?.item;
@@ -100,15 +113,18 @@ async function buildCommanderDeck({ commander, store, constraints: input = {} })
     return { color, item: { card, roles: ["land"], score: .5, reasons: ["colored mana source"], evidence: features(card).evidence } };
   });
   while (deck.length < 100) {
+    await checkpoint(signal);
     const { mana } = deckStats(deck, constraints);
     const totalDemand = Object.values(mana.weightedDemand).reduce((sum, value) => sum + value, 0) || colors.length;
     const next = basics.map(basic => ({ ...basic, deficit: ((mana.weightedDemand[basic.color] || 1) / totalDemand) * constraints.landCount - (mana.sources[basic.color] || 0) })).sort((a, b) => b.deficit - a.deficit)[0]; add(next.item);
   }
   // Search cheaper legal substitutes without dropping nonland role coverage below minima.
   for (let step = 0; step < 100; step++) {
+    await checkpoint(signal);
     const stats = deckStats(deck, constraints); if (stats.budget.ok) break;
     let best;
     for (let index = commanders.length; index < deck.length; index++) {
+      if (index % 8 === 0) await checkpoint(signal);
       const old = deck[index]; if (locked.has(normalizeName(old.card.name))) continue;
       const oldCost = ownedCount(old.card, constraints) >= (counts.get(normalizeName(old.card.name)) || 0) ? 0 : old.card.cheapest_usd ?? Infinity;
       for (const item of isLand(old.card) ? basics.map(b => b.item) : nonlands) {
@@ -133,4 +149,103 @@ async function buildCommanderDeck({ commander, store, constraints: input = {} })
   return { kind: "commander_deck", format: "commander", commander, commanders, cards: deck, mainboard: deck.slice(commanders.length), ...stats, evaluated: ranked.length, validation, constraints,
     bracket: { status: "not_certified", note: "Discuss combos, extra turns, land denial and Game Changers with your table; legality is not a bracket certification." } };
 }
-module.exports = { roles, scoreCard, recommendCard, buildCommanderDeck, validateCommanderDeck, deckStats, TARGETS, MINIMUMS };
+async function buildConstructedDeck({ anchor, format, store, constraints: input = {}, signal }) {
+  if (!["modern", "standard", "pioneer", "pauper"].includes(format)) fail("Choose a supported constructed format.");
+  const constraints = constraintsInput({ landCount: 24, ...input });
+  if (constraints.partner) fail("Second commanders are only allowed in Commander.");
+  const issue = selectionIssue(anchor, { format }); if (issue) fail(issue);
+  if (constraints.landCount > 32) fail("Choose 20 to 32 lands for a generated 60-card deck.");
+  let colors = anchor.color_identity || [];
+  if (!colors.length) {
+    const legal = await store.candidates({ format, colorIdentity: ["W", "U", "B", "R", "G"] }, signal);
+    const support = new Map(["W", "U", "B", "R", "G"].map(color => [color, []]));
+    for (const [index, card] of legal.entries()) {
+      if (index % 128 === 0) await checkpoint(signal);
+      if (isLand(card) || constraints.excluded.includes(card.name) || card.cheapest_usd == null || card.cheapest_usd > constraints.maxPrice) continue;
+      if (card.color_identity?.length === 1) support.get(card.color_identity[0])?.push(scoreCard(anchor, card, constraints)?.score || 0);
+    }
+    const color = [...support].map(([color, scores]) => ({ color, score: scores.sort((a,b) => b-a).slice(0,20).reduce((sum,n) => sum+n,0) }))
+      .sort((a,b) => b.score-a.score || a.color.localeCompare(b.color))[0];
+    colors = color.score > 0 ? [color.color] : [];
+  }
+  const ranked = await rankedPool({ anchor, store, constraints: { ...constraints, format, colorIdentity: colors }, signal });
+  const excluded = new Set(constraints.excluded.map(normalizeName)), counts = new Map(), deck = [];
+  const fixed = new Set([normalizeName(anchor.name), ...constraints.locked.map(normalizeName)]);
+  if (excluded.has(normalizeName(anchor.name))) fail("The main card cannot also be excluded.");
+  const anchorItem = { card: anchor, roles: roles(anchor), score: 1, synergy: 1, reasons: ["selected build-around card"], evidence: features(anchor).evidence };
+  const available = item => (counts.get(normalizeName(item.card.name)) || 0) < copyLimit(item.card, false);
+  const add = item => { deck.push(item); const key = normalizeName(item.card.name); counts.set(key, (counts.get(key) || 0) + 1); };
+  add(anchorItem);
+  for (const name of constraints.locked) {
+    if (normalizeName(name) === normalizeName(anchor.name)) continue;
+    const card = await store.resolveCard(name);
+    if (!card || card.name !== name || selectionIssue(card, { format }) || excluded.has(normalizeName(name))
+        || card.color_identity?.some(color => !colors.includes(color))) fail(`Locked card cannot be included in this build: ${name}`);
+    add(scoreCard(anchor, card, constraints));
+  }
+  if (!priceStats(deck, constraints).budget.ok) fail(priceStats(deck, constraints).budget.errors.join(" "));
+  const spellSlots = 60 - constraints.landCount, landCount = () => deck.filter(item => isLand(item.card)).length;
+  const spells = () => deck.length - landCount();
+  if (landCount() > constraints.landCount || spells() > spellSlots) fail("Locked cards exceed the selected land or spell slots.");
+  const nonlands = [anchorItem, ...ranked].filter(item => !isLand(item.card));
+  const minima = CONSTRUCTED_MINIMUMS;
+  const roleCount = role => deck.filter(item => !isLand(item.card) && item.roles.includes(role)).length;
+  for (const [role, target] of Object.entries(minima)) while (roleCount(role) < target && spells() < spellSlots) {
+    await checkpoint(signal);
+    const next = nonlands.find(item => available(item) && item.roles.includes(role));
+    if (!next) fail(`The selected colors and budget cannot meet the ${role} requirement.`);
+    add(next);
+  }
+  const curveTarget = { 0: 1, 1: 10, 2: 12, 3: 8, 4: 4, 5: 1, 6: 0, 7: 0 };
+  while (spells() < spellSlots) {
+    await checkpoint(signal);
+    const curve = deckStats(deck, constraints).curve;
+    const next = nonlands.filter(available).map(item => {
+      const bucket = Math.min(7, Math.floor(item.card.cmc || 0));
+      return { item, priority: item.score + (item === anchorItem ? .15 : 0) + Math.max(-.2, Math.min(.2, ((curveTarget[bucket] || 0) - (curve[bucket] || 0)) * .02)) };
+    }).sort((a, b) => b.priority - a.priority || a.item.card.name.localeCompare(b.item.card.name))[0]?.item;
+    if (!next) fail("Too few legal, priced spells meet the selected constraints.");
+    add(next);
+  }
+  const basicNames = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest", C: "Wastes" };
+  const sourceColors = colors.length ? colors : ["C"];
+  const basics = sourceColors.map(color => {
+    const card = store.byName.get(basicNames[color]);
+    if (!card || selectionIssue(card, { format }) || excluded.has(normalizeName(card.name))) fail(`Required legal basic land is unavailable: ${basicNames[color]}`);
+    return { color, item: { card, roles: ["land"], score: .5, reasons: ["colored mana source"], evidence: features(card).evidence } };
+  });
+  // The mana base follows actual spell demand; all prices and copy limits remain authoritative.
+  while (deck.length < 60) {
+    await checkpoint(signal);
+    const stats = deckStats(deck, constraints), demand = Object.values(stats.mana.weightedDemand).reduce((sum, n) => sum + n, 0) || sourceColors.length;
+    const next = basics.map(basic => ({ ...basic, deficit: (stats.mana.weightedDemand[basic.color] || 1) / demand * constraints.landCount - (stats.mana.sources[basic.color] || 0) })).sort((a, b) => b.deficit - a.deficit)[0];
+    add(next.item);
+  }
+  for (let step = 0; step < 60; step++) {
+    await checkpoint(signal);
+    const stats = deckStats(deck, constraints); if (stats.budget.ok) break;
+    let best;
+    for (const [index, old] of deck.entries()) {
+      if (index % 8 === 0) await checkpoint(signal);
+      if (fixed.has(normalizeName(old.card.name)) || isLand(old.card)) continue;
+      const oldCost = ownedCount(old.card, constraints) >= counts.get(normalizeName(old.card.name)) ? 0 : old.card.cheapest_usd ?? Infinity;
+      for (const item of nonlands) {
+        if (!available(item) || item.card.name === old.card.name) continue;
+        if (Object.entries(minima).some(([role, min]) => old.roles.includes(role) && !item.roles.includes(role) && roleCount(role) <= min)) continue;
+        const cost = ownedCount(item.card, constraints) > (counts.get(normalizeName(item.card.name)) || 0) ? 0 : item.card.cheapest_usd ?? Infinity;
+        const saving = oldCost - cost;
+        if (saving > 0 && (!best || saving > best.saving)) best = { index, item, saving };
+      }
+    }
+    if (!best) fail(`No budget-compliant deck found. ${stats.budget.errors.join(" ")}`);
+    const oldKey = normalizeName(deck[best.index].card.name); counts.set(oldKey, counts.get(oldKey) - 1);
+    deck[best.index] = best.item;
+    const key = normalizeName(best.item.card.name); counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const stats = deckStats(deck, constraints), validation = validateConstructedDeck(format, deck);
+  const qualityErrors = Object.entries(minima).filter(([role, target]) => roleCount(role) < target).map(([role, target]) => `${role}: ${roleCount(role)} / ${target} minimum`);
+  stats.quality = { ok: !qualityErrors.length, errors: qualityErrors, targets: minima }; stats.curveTarget = curveTarget;
+  if (!validation.ok || !stats.budget.ok || !stats.quality.ok) fail([...validation.errors, ...stats.budget.errors, ...qualityErrors].join(" "));
+  return { kind: "constructed_deck", format, commander: null, commanders: [], cards: deck, mainboard: deck, ...stats, validation, constraints, evaluated: ranked.length };
+}
+module.exports = { roles, scoreCard, recommendCard, buildCommanderDeck, buildConstructedDeck, validateCommanderDeck, deckStats, TARGETS, MINIMUMS };

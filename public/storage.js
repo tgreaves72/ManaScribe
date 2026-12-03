@@ -2,9 +2,9 @@ const JankBotStorage = (() => {
   let versions = { history: null, searches: null }, searches = [], loaded = false, writes = Promise.resolve();
   async function request(url, options) {
     if (!JankBotAccess.accountId()) throw new Error("Sign in before accessing saved data.");
-    const response = await fetch(ManaScribePaths.api(url), { ...options,
-      headers: { ...options?.headers, "X-ManaScribe-Account": JankBotAccess.accountId() }, cache: "no-store", signal: AbortSignal.timeout(15000) });
-    const data = await response.json();
+    const response = await ManaScribeHttp.request(ManaScribePaths.api(url), { ...options,
+      headers: { ...options?.headers, "X-ManaScribe-Account": JankBotAccess.accountId() }, cache: "no-store" });
+    const data = await ManaScribeHttp.json(response);
     if (response.status === 401) { void JankBotAccess.lock("Sign in again to access your saved data."); throw new Error("Your session ended. No changes were saved."); }
     if (!response.ok) throw new Error(data.error || "Cloud storage could not complete the request.");
     return data;
@@ -47,6 +47,16 @@ const JankBotStorage = (() => {
     const next = [{ id: crypto.randomUUID(), at: new Date().toISOString(), ...entry }, ...searches].slice(0, 20);
     await save("searches", next);
   }
+  function deckWrite(route, values) {
+    const account = JankBotAccess.accountId(), captured = structuredClone(values);
+    const task = writes.then(async () => {
+      if (!loaded || !account || account !== JankBotAccess.accountId()) throw new Error("Refresh your signed-in workspace before saving.");
+      const saved = await request(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...captured, version: versions.history }) });
+      versions.history = saved.history.version;
+      return { history: saved.history.entries.map(unpack), build: saved.build, deletedId: saved.deletedId };
+    });
+    writes = task.catch(() => {}); return task;
+  }
   async function previewImport(entries) {
     await writes;
     if (!loaded) throw new Error("Refresh your account data before importing.");
@@ -62,5 +72,8 @@ const JankBotStorage = (() => {
     });
     writes = task.catch(() => {}); return task;
   }
-  return { mode: "accounts", loadHistory, saveHistory, addSearch, previewImport, commitImport, searches: () => structuredClone(searches) };
+  return { mode: "accounts", loadHistory, saveHistory, addSearch, previewImport, commitImport,
+    library: () => request("/api/workspace/library"), renameDeck: (id, title) => deckWrite("/api/workspace/deck/title", { id, title }),
+    deleteDeck: id => deckWrite("/api/workspace/deck/delete", { id }),
+    saveDeck: (id, cards, constraints) => deckWrite("/api/workspace/deck", { id, cards, constraints }), searches: () => structuredClone(searches) };
 })();

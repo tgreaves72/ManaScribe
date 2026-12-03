@@ -1,6 +1,19 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { scoreCard, validateCommanderDeck, roles } = require("../src/recommender");
+const { scoreCard, validateCommanderDeck, roles, recommendCard } = require("../src/recommender");
+
+test("candidate scoring yields to progress reads without changing ranking and honors cancellation", async () => {
+  const anchor = { name: "Leader", color_identity: ["W"], type_line: "Legendary Creature", oracle_text: "Creature tokens you control get +1/+1." };
+  const cards = Array.from({ length: 1024 }, (_, index) => ({ name: `Candidate ${index}`, color_identity: ["W"], type_line: "Creature", cmc: index % 6,
+    oracle_text: "Create a 1/1 white Soldier creature token.", cheapest_usd: (index % 10) / 10, legalities: { commander: "legal" } }));
+  const store = { candidates: () => cards }, constraints = { maxPrice: 2 };
+  const expected = cards.map(card => scoreCard(anchor, card, constraints)).sort((a,b) => b.score-a.score || a.card.name.localeCompare(b.card.name)).slice(0,6).map(item=>item.card.name);
+  let polled = false; setImmediate(() => { polled = true; });
+  const result = await recommendCard({ anchor, store, constraints });
+  assert.equal(polled, true); assert.deepEqual([result.recommendation, ...result.alternatives].map(item=>item.card.name), expected);
+  const controller = new AbortController(); setImmediate(() => controller.abort());
+  await assert.rejects(recommendCard({ anchor, store, constraints, signal: controller.signal }), { status: 499 });
+});
 
 const commander = {
   name: "Teysa Karlov",

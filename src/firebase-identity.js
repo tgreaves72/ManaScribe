@@ -82,11 +82,32 @@ class FirebaseIdentity {
       if (!user || user.localId !== payload.sub || user.disabled || user.emailVerified !== true
           || user.email !== payload.email || !/^\d+$/.test(user.validSince || "")
           || payload.auth_time < Number(user.validSince)) throw new HttpError(401, "Sign in again to continue.");
-      return { uid: payload.sub, email: payload.email, expiresAt: payload.exp * 1000 };
+      return { uid: payload.sub, email: payload.email, expiresAt: payload.exp * 1000, authTime: payload.auth_time };
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error.code?.startsWith("ERR_JWT") || error.code?.startsWith("ERR_JWS") || error.code?.startsWith("ERR_JOSE")) throw new HttpError(401, "Sign in again to continue.");
       throw new HttpError(503, "Sign-in service is unavailable. Try again later.");
+    }
+  }
+
+  async refresh(token) {
+    if (typeof token !== "string" || !token || token.length > 8000 || /\s/.test(token)) throw new HttpError(401, "Sign in again to continue.");
+    try {
+      const response = await this.fetch(`https://securetoken.googleapis.com/v1/token?key=${this.config.apiKey}`, {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: token }).toString(),
+        redirect: "error", signal: AbortSignal.timeout(5000)
+      });
+      const data = await boundedJson(response);
+      if (!response.ok) throw new HttpError(response.status >= 500 || response.status === 429 ? 503 : 401, "Account renewal could not be completed.");
+      if (typeof data.id_token !== "string" || data.id_token.length > 12000 || typeof data.refresh_token !== "string"
+          || !data.refresh_token || data.refresh_token.length > 8000) throw new HttpError(503, "Invalid account renewal response.");
+      const user = await this.verify(data.id_token);
+      if (user.uid !== data.user_id) throw new HttpError(401, "Account renewal identity changed.");
+      return { user, idToken: data.id_token, refreshToken: data.refresh_token };
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(503, "Account renewal is unavailable. Try again later.");
     }
   }
 }

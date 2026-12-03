@@ -4,7 +4,7 @@ function constraintsInput(input = {}) {
     owned: input.owned ?? {}, locked: input.locked ?? [], excluded: input.excluded ?? [], partner: input.partner ?? null };
   const fail = message => { const error = new Error(message); error.status = 400; throw error; };
   if (typeof value.maxPrice !== "number" || !Number.isFinite(value.maxPrice) || value.maxPrice < .25 || value.maxPrice > 50) fail("Budget must be between $0.25 and $50.");
-  if (value.totalBudget !== null && (typeof value.totalBudget !== "number" || !Number.isFinite(value.totalBudget) || value.totalBudget < 1 || value.totalBudget > 10000)) fail("Total deck budget must be between $1 and $10,000, or blank.");
+  if (value.totalBudget !== null && (typeof value.totalBudget !== "number" || !Number.isFinite(value.totalBudget) || value.totalBudget < 0 || value.totalBudget > 10000)) fail("Total deck budget must be between $0 and $10,000, or blank.");
   if (!Number.isInteger(value.landCount) || value.landCount < 20 || value.landCount > 48) fail("Land count must be an integer between 20 and 48.");
   if (!value.owned || typeof value.owned !== "object" || Array.isArray(value.owned) || Object.keys(value.owned).length > 120) fail("Invalid owned-card quantities.");
   for (const [name, count] of Object.entries(value.owned)) if (!name || name.length > 160 || !Number.isInteger(count) || count < 0 || count > 100) fail("Owned quantities must be integers from 0 to 100.");
