@@ -5,9 +5,9 @@ const { createReadStream } = require("node:fs");
 const { ScryfallClient, CardStore } = require("./src/scryfall");
 const { OllamaClient } = require("./src/ollama");
 const { loadProfile } = require("./src/model-profile");
-const { recommendCard, buildCommanderDeck, validateCommanderDeck, roles, scoreCard, deckStats: calculateDeckStats } = require("./src/recommender");
+const { recommendCard, buildCommanderDeck, buildConstructedDeck, validateCommanderDeck, roles, scoreCard, deckStats: calculateDeckStats } = require("./src/recommender");
 const { constraintsInput } = require("./src/constraints");
-const { copyLimit, mainDeckIssue, isBasic, selectionIssue } = require("./src/deck-rules");
+const { mainDeckIssue, selectionIssue, validateConstructedDeck } = require("./src/deck-rules");
 const { exactCard, readWorkspace, directAction, modelContext, proposedConstraints, analyze, replacements, diffCards } = require("./src/workspace");
 const { HttpError, securityHeaders, checkOrigin, VisitorSessions, RateLimiter, ChatJobs } = require("./src/hosting");
 const { DemoAccess } = require("./src/demo-access");
@@ -15,6 +15,8 @@ const { AccountAccess } = require("./src/account-access");
 const { FirebaseIdentity } = require("./src/firebase-identity");
 const { CloudWorkspace, historyEntries } = require("./src/cloud-workspace");
 const { directRequest, normalizeName } = require("./src/card-names");
+const { rankedCommanders } = require("./src/commander-gallery");
+const { cardGallery, partnerCards, partnerSearch } = require("./src/format-gallery");
 
 const FORMATS = new Set(["commander", "modern", "standard", "pioneer", "pauper"]);
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -83,25 +85,7 @@ function requireSelection(card, scope) {
   if (issue) throw new HttpError(422, issue);
 }
 
-function deckStats(items, constraints) { return calculateDeckStats(items, constraints); }
-
-function validateConstructedDeck(format, items) {
-  const errors = [];
-  const names = new Map();
-  if (items.length < 60) errors.push(`${format} decks require at least 60 mainboard cards; found ${items.length}.`);
-  for (const { card } of items) {
-    const issue = mainDeckIssue(card);
-    if (issue) errors.push(`${card.name}: ${issue}`);
-    if (!isBasic(card)) names.set(card.name, (names.get(card.name) || 0) + 1);
-    if (card.legalities?.[format] !== "legal") errors.push(`${card.name} is not ${format} legal.`);
-  }
-  for (const [name, count] of names) {
-    const card = items.find(item => item.card.name === name).card;
-    const limit = copyLimit(card, false);
-    if (count > limit) errors.push(`${name} exceeds its copy limit.`);
-  }
-  return { ok: errors.length === 0, errors: [...new Set(errors)], rulesVersion: "2026-09-25", scope: "Main-deck eligibility, minimum size, copies and snapshot format legality; not a full card-text rules audit" };
-}
+function deckStats(items, constraints, format) { return calculateDeckStats(items, constraints, format); }
 
 async function validateDeckPayload(body, store) {
   const format = formatInput(body.format);
@@ -139,7 +123,7 @@ async function validateDeckPayload(body, store) {
   }
   const constraints = constraintsInput(body.constraints || {});
   if (format === "commander") constraints.partner = commanders[1]?.name || null;
-  const stats = deckStats(items, constraints);
+  const stats = deckStats(items, constraints, format);
   validation.errors.push(...stats.budget.errors); validation.errors = [...new Set(validation.errors)]; validation.ok = !validation.errors.length;
   const comboAnalysis = format === "commander" && validation.ok && store.combosFor
     ? await store.combosFor(items, commanders) : { status: validation.ok ? "not_prepared" : "not_checked_invalid_deck", matches: [], matchedCount: 0 };
@@ -151,10 +135,10 @@ async function serveStatic(req, res, pathname, basePath = "", provider = "ollama
   const target = path.resolve(PUBLIC_DIR, `.${pathname === "/" ? "/index.html" : pathname}`);
   const relative = path.relative(PUBLIC_DIR, target);
   if (relative.startsWith("..") || path.isAbsolute(relative) || relative.includes(":")) throw new HttpError(403, "Forbidden.");
-  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "guest-access.js", "guest-storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "conversation.js", "paths.js", "credits.txt",
-    "art-command-tower.jpg", "card-teysa.jpg", "card-yarok.jpg", "card-niv.jpg",
+  const allowed = new Set(["index.html", "styles.css", "app.js", "storage.js", "access.js", "guest-access.js", "guest-storage.js", "auth-provider.js", "workspace-import.js", "account-import.js", "deck-io.js", "deck-library.js", "conversation.js", "paths.js", "credits.txt", "font-cinzel.ttf", "font-cinzel-license.txt", "icon-gem.svg", "icon-sun.svg", "icon-arrow-left.svg", "icon-arrow-right.svg", "icon-refresh-cw.svg", "art-ajani.jpg",
+    "request.js", "card-mechanics.js", "emblem-jeweled-lotus.svg", "art-command-tower.jpg", "art-krenko-foundations.jpg", "art-jace-lorwyn.jpg", "card-teysa.jpg", "card-yarok.jpg", "card-niv.jpg",
     ...["send", "log-out", "download", "pencil-line", "plus", "x", "trash-2", "check", "layers", "book-open", "undo-2", "redo-2", "upload"].map(name => `icon-${name}.svg`)]);
-  if (!allowed.has(relative)) throw new HttpError(404, "Not found.");
+  if (!allowed.has(relative) && !/^mana[/\\][A-Z0-9_]+\.svg$/.test(relative)) throw new HttpError(404, "Not found.");
   let stat;
   try { stat = await fs.stat(target); } catch { throw new HttpError(404, "Not found."); }
   if (!stat.isFile()) throw new HttpError(404, "Not found.");
@@ -169,9 +153,10 @@ async function serveStatic(req, res, pathname, basePath = "", provider = "ollama
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Length": Buffer.byteLength(html), "Cache-Control": "no-cache" });
     return res.end(req.method === "HEAD" ? undefined : html);
   }
-  const type = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain" }[path.extname(target)] || "application/octet-stream";
+  const type = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain", ".ttf": "font/ttf" }[path.extname(target)] || "application/octet-stream";
   const revalidate = [".html", ".js", ".css"].includes(path.extname(target));
-  res.writeHead(200, { "Content-Type": `${type}; charset=utf-8`, "Content-Length": stat.size, "Cache-Control": revalidate ? "no-cache" : "public, max-age=300" });
+  const textType = type.startsWith("text/") || type === "image/svg+xml";
+  res.writeHead(200, { "Content-Type": textType ? `${type}; charset=utf-8` : type, "Content-Length": stat.size, "Cache-Control": revalidate ? "no-cache" : "public, max-age=300" });
   if (req.method === "HEAD") return res.end();
   createReadStream(target).on("error", () => res.destroy()).pipe(res);
 }
@@ -195,7 +180,7 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
     stage("Reading your request");
     const workspace = prepared.workspace;
     const parsed = { ...(prepared.parsed || directAction(body.message, workspace) || await ollama.parseIntent(body.message, modelContext(workspace, body.message), signal)) };
-    if (workspace?.commanders.length && parsed.intent === "build_deck" && (!parsed.cardName || !normalizeName(body.message).includes(normalizeName(parsed.cardName)))) {
+    if (workspace?.cards.length && parsed.intent === "build_deck" && (!parsed.cardName || !normalizeName(body.message).includes(normalizeName(parsed.cardName)))) {
       parsed.intent = "revise_constraints"; parsed.cardName = workspace.anchor.name;
     }
     const contextual = ["explain_choice", "compare_cards", "propose_replacements", "revise_constraints"].includes(parsed.intent);
@@ -205,9 +190,6 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       throw new HttpError(422, "I could not reliably identify the card name. Try enclosing the name in quotes.");
     }
     const format = body.format;
-    if (parsed.intent === "build_deck" && format !== "commander") {
-      throw new HttpError(422, "Deck generation currently supports Commander. Other formats support card recommendations and deck validation.");
-    }
     stage("Searching cards");
     await store.ensureReady();
     const resolution = workspace && (contextual || !parsed.cardName) ? { status: "context", card: workspace.anchor, query: workspace.anchor.name }
@@ -229,10 +211,11 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       for (const name of [parsed.cardName, parsed.compareCardName].filter(Boolean)) if (!normalizeName(body.message).includes(normalizeName(name)) && !workspace?.cards.some(item => item.card.name === name)) throw new HttpError(422, "Name the cards you want to analyze, or select a card in the deck.");
       result = await analyze({ plan: parsed, workspace, store, message: body.message, constraints });
     } else if (intent === "propose_replacements") result = await replacements({ plan: parsed, workspace, store, message: body.message, constraints });
-    else if (intent === "recommend_card") result = await recommendCard({ anchor, store, constraints });
+    else if (intent === "recommend_card") result = await recommendCard({ anchor, store, constraints, signal });
     else if (["build_deck", "revise_constraints"].includes(intent)) {
-      if (intent === "revise_constraints" && !workspace?.commanders.length) throw new HttpError(422, "Load a legal Commander deck before revising it.");
-      result = await buildCommanderDeck({ commander: anchor, store, constraints });
+      if (intent === "revise_constraints" && !workspace?.cards.length) throw new HttpError(422, "Load a legal deck before revising it.");
+      result = format === "commander" ? await buildCommanderDeck({ commander: anchor, store, constraints, signal })
+        : await buildConstructedDeck({ anchor, format, store, constraints, signal });
     } else throw new HttpError(422, "Unsupported workspace action.");
     if (intent === "recommend_card" && !result.recommendation) throw new HttpError(422, "No legal matching cards found.");
     if (result.validation && !result.validation.ok) throw new HttpError(422, result.validation.errors.join(" "));
@@ -251,6 +234,7 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
   }
 
   async function handleApi(req, res, url) {
+    const requestSignal = AbortSignal.timeout(14_000);
     if (req.method === "POST") {
       checkOrigin(req, publicOrigin);
       if (demo && !req.headers.origin) throw new HttpError(403, "A same-origin request is required.");
@@ -265,14 +249,20 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       return sendJson(res, 200, demo.publicConfig);
     }
     if (url.pathname === "/api/auth/session" && req.method === "POST" && demo?.mode === "accounts") {
-      const body = await readBody(req, 16 * 1024);
-      if (Object.keys(body).length !== 1 || typeof body.idToken !== "string") throw new HttpError(400, "A sign-in token is required.");
-      return sendJson(res, 200, demo.view(await demo.exchange(req, res, body.idToken)));
+      const body = await readBody(req, 24 * 1024);
+      if (Object.keys(body).sort().join() !== "idToken,refreshToken" || typeof body.idToken !== "string" || typeof body.refreshToken !== "string") throw new HttpError(400, "Verified sign-in and renewal credentials are required.");
+      return sendJson(res, 200, demo.view(await demo.exchange(req, res, body.idToken, body.refreshToken)));
     }
     if (url.pathname === "/api/auth/logout" && req.method === "POST" && demo?.mode === "accounts") {
       requireAccountBinding(req, await demo.require(req));
-      await readBody(req, 1024); demo.logout(req, res);
+      await readBody(req, 1024); await demo.logout(req, res);
       return sendJson(res, 200, demo.view(null));
+    }
+    if (url.pathname === "/api/auth/activity" && req.method === "POST" && demo?.mode === "accounts") {
+      requireAccountBinding(req, await demo.require(req));
+      const body = await readBody(req, 1024);
+      if (Object.keys(body).length) throw new HttpError(400, "Activity requests have no fields.");
+      return sendJson(res, 200, demo.view(await demo.activity(req, res)));
     }
     if (url.pathname.startsWith("/api/demo/") && demo?.mode === "accounts") throw new HttpError(410, "Invitation links have been retired. Sign in to Mana Scribe.");
     if (url.pathname === "/api/demo/login" && req.method === "POST" && demo && demo.mode !== "accounts") {
@@ -289,7 +279,8 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
     }
     if (production && ["/api/sync", "/api/ollama/pull", "/api/ollama/status"].includes(url.pathname)) throw new HttpError(404, "Not found.");
     const hostProbe = demo?.isHost(req) && ["/api/health", "/api/ready"].includes(url.pathname);
-    const demoSession = demo && !hostProbe ? await demo.require(req) : null;
+    const verifiedSession = demo && !hostProbe ? await demo.require(req) : null;
+    const demoSession = verifiedSession && url.pathname.startsWith("/api/workspace") ? { ...verifiedSession, requestSignal } : verifiedSession;
     if (demo?.mode === "accounts" && !hostProbe) requireAccountBinding(req, demoSession);
     const owner = demo ? demoSession?.id : sessions.get(req, res);
     const polling = url.pathname.startsWith("/api/jobs/");
@@ -300,7 +291,50 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       limits.check("shared:workspace:minute", { limit: 60 });
       limits.check("shared:workspace:hour", { limit: 300, windowMs: 3600_000 });
       if (url.pathname === "/api/workspace" && req.method === "GET") {
-        return sendJson(res, 200, { history: await cloudWorkspace.read(demoSession, "history"), searches: await cloudWorkspace.read(demoSession, "searches") });
+        const [history, searches] = await Promise.all([cloudWorkspace.read(demoSession, "history"), cloudWorkspace.read(demoSession, "searches")]);
+        return sendJson(res, 200, { history, searches });
+      }
+      if (url.pathname === "/api/workspace/library" && req.method === "GET") {
+        const history = await cloudWorkspace.read(demoSession, "history");
+        await store.ensureReady();
+        const decks = [];
+        for (const entry of history.entries.filter(item => item.kind !== "single_card")) {
+          const card = await exactCard(store, entry.kind === "commander_deck" ? entry.commanders[0] : entry.anchor);
+          decks.push({ id: entry.id, title: entry.title, format: entry.format, anchor: card.name, count: entry.cards.length,
+            colorIdentity: card.color_identity || [], art: card.image_uris?.art_crop || card.card_faces?.[0]?.image_uris?.art_crop || null });
+        }
+        return sendJson(res, 200, { decks });
+      }
+      if (url.pathname === "/api/workspace/deck/delete" && req.method === "POST") {
+        limits.check(`${demoSession.id}:deck-delete`, { limit: 6 });
+        const body = await readBody(req, 1024);
+        if (Object.keys(body).sort().join() !== "id,version") throw new HttpError(400, "Supply only the deck identifier and current revision.");
+        const id = textInput(body.id, "Deck identifier", 36), history = await cloudWorkspace.read(demoSession, "history");
+        if (!history.entries.some(entry => entry.id === id && entry.kind !== "single_card")) throw new HttpError(404, "Saved deck not found in your account.");
+        if (body.version !== history.version) throw new HttpError(409, "Your cloud workspace changed in another window. Refresh saved data before deleting.");
+        const saved = await cloudWorkspace.write(demoSession, "history", history.entries.filter(entry => entry.id !== id), body.version);
+        return sendJson(res, 200, { history: saved, deletedId: id });
+      }
+      if (["/api/workspace/deck", "/api/workspace/deck/title"].includes(url.pathname) && req.method === "POST") {
+        const body = await readBody(req, 160_000), rename = url.pathname.endsWith("/title");
+        const fields = rename ? ["id", "title", "version"] : ["id", "cards", "constraints", "version"];
+        if (Object.keys(body).sort().join() !== fields.sort().join()) throw new HttpError(400, "Supply exact deck fields and revision.");
+        const id = textInput(body.id, "Deck identifier", 36), history = await cloudWorkspace.read(demoSession, "history");
+        const entry = history.entries.find(item => item.id === id && item.kind !== "single_card");
+        if (!entry) throw new HttpError(404, "Saved deck not found in your account.");
+        if (body.version !== history.version) throw new HttpError(409, "Your cloud workspace changed in another window. Refresh saved data before saving again.");
+        let updated, build;
+        if (rename) updated = { ...entry, title: textInput(body.title, "Deck title", 240) };
+        else {
+          limits.check(`${demoSession.id}:deck-save`, { limit: 6 });
+          const result = await validateDeckPayload({ format: entry.format, cards: body.cards, commander: entry.commanders[0], commanders: entry.commanders, constraints: body.constraints }, store);
+          if (!result.validation.ok) throw new HttpError(422, result.validation.errors.join(" "));
+          updated = { ...entry, cards: result.cards.map(item => item.card.name), constraints: result.constraints };
+          build = { cloudId: entry.id, anchor: await exactCard(store, entry.anchor), format: entry.format, constraints: result.constraints, result,
+            response: { text: "Your edited deck passed construction and budget checks and was saved to your account." }, model: { used: false } };
+        }
+        const saved = await cloudWorkspace.write(demoSession, "history", history.entries.map(item => item.id === id ? updated : item), body.version);
+        return sendJson(res, 200, { history: saved, ...(build ? { build } : {}) });
       }
       if (["/api/workspace/history", "/api/workspace/searches"].includes(url.pathname) && req.method === "POST") {
         const body = await readBody(req, 160_000);
@@ -430,15 +464,37 @@ function createApp({ store, ollama, demo = null, cloudWorkspace = null, producti
       const q = String(url.searchParams.get("q") || "").trim();
       if (q.length > 160) throw new HttpError(400, "Search is too long.");
       const scope = searchScope(url);
+      if (url.searchParams.has("partnerFor")) {
+        if (scope.format !== "commander") throw new HttpError(400, "Partner search requires Commander.");
+        const pool = await partnerCards(store, textInput(url.searchParams.get("partnerFor"), "Primary Commander"));
+        const { CardNames } = require("./src/card-names");
+        return sendJson(res, 200, { data: q.length < 2 ? [] : new CardNames(pool).matches(q).map(item => item.card.name) });
+      }
       return sendJson(res, 200, { data: q.length < 2 ? [] : await store.autocomplete(q, scope) });
+    }
+    if (url.pathname === "/api/gallery" && req.method === "GET") {
+      const allowed = ["format", "page", "partnerFor"];
+      if ([...url.searchParams.keys()].some(key => !allowed.includes(key) || url.searchParams.getAll(key).length > 1)) throw new HttpError(400, "Invalid gallery query.");
+      const page = url.searchParams.get("page") || "1";
+      if (!/^(?:[1-9]|1[0-9]|2[0-5])$/.test(page)) throw new HttpError(400, "Choose an available card page.");
+      return sendJson(res, 200, await cardGallery(store, { format: formatInput(url.searchParams.get("format")), page: Number(page),
+        partnerFor: url.searchParams.has("partnerFor") ? textInput(url.searchParams.get("partnerFor"), "Primary Commander") : null }));
+    }
+    if (url.pathname === "/api/commanders" && req.method === "GET") {
+      const page = url.searchParams.get("page") || "1";
+      if (!/^(?:[1-9]|10)$/.test(page) || url.searchParams.getAll("page").length > 1 || [...url.searchParams.keys()].some(key => key !== "page")) throw new HttpError(400, "Choose a commander page from 1 to 10.");
+      return sendJson(res, 200, await rankedCommanders(store, Number(page)));
     }
     if (url.pathname === "/api/selection" && req.method === "GET") {
       const name = textInput(url.searchParams.get("name"), "Card name");
       const scope = searchScope(url);
-      const resolution = await store.inferCard(name, scope);
+      const partnerFor = url.searchParams.has("partnerFor") ? textInput(url.searchParams.get("partnerFor"), "Primary Commander") : null;
+      if (partnerFor && scope.format !== "commander") throw new HttpError(400, "Partner search requires Commander.");
+      const resolution = partnerFor ? await partnerSearch(store, partnerFor, name) : await store.inferCard(name, scope);
       if (resolution.status === "ineligible") throw new HttpError(422, resolution.reason);
-      if (resolution.card) requireSelection(resolution.card, scope);
-      return sendJson(res, 200, resolution);
+      if (resolution.card) requireSelection(resolution.card, partnerFor ? { format: "commander" } : scope);
+      const canPartner = !partnerFor && resolution.card && scope.commanderOnly ? (await partnerCards(store, resolution.card.name)).length > 0 : false;
+      return sendJson(res, 200, { ...resolution, canPartner });
     }
     if (url.pathname === "/api/card" && req.method === "GET") {
       const name = textInput(url.searchParams.get("name"), "Card name");
